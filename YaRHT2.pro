@@ -1,0 +1,51 @@
+QT       += core gui
+
+greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
+
+CONFIG += c++11
+
+# You can make your code fail to compile if it uses deprecated APIs.
+# In order to do so, uncomment the following line.
+#DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000    # disables all the APIs deprecated before Qt 6.0.0
+
+SOURCES += \
+    GUI/hexspin.cpp \
+    GUI/mapscanner.cpp \
+    ROM/gbarom.cpp \
+    ROM/mapexporter.cpp \
+    ROM/maptorxio.cpp \
+    ROM/offsetfinder.cpp \
+    ROM/tilesetexporter.cpp \
+    RXIO2/autotileset.cpp \
+    RXIO2/factory.cpp \
+    RXIO2/fileopener.cpp \
+    RXIO2/parser.cpp \
+    RXIO2/rxexception.cpp \
+    RXIO2/writer.cpp \
+    main.cpp \
+    mainwindow.cpp
+
+HEADERS += \
+    GUI/hexspin.h \
+    GUI/mapscanner.h \
+    ROM/gbarom.h \
+    ROM/mapexporter.h \
+    ROM/maptorxio.h \
+    ROM/offsetfinder.h \
+    ROM/tilesetexporter.h \
+    RXIO2/autotileset.h \
+    RXIO2/factory.h \
+    RXIO2/fileopener.h \
+    RXIO2/parser.h \
+    RXIO2/rxexception.h \
+    RXIO2/writer.h \
+    mainwindow.h
+
+FORMS += \
+    GUI/mapscanner.ui \
+    mainwindow.ui
+
+# Default rules for deployment.
+qnx: target.path = /tmp/$${TARGET}/bin
+else: unix:!android: target.path = /opt/$${TARGET}/bin
+!isEmpty(target.path): INSTALLS += target
