@@ -19,6 +19,7 @@ public:
 
     void get_tileset(GBARom *rom, int offset);
     QJsonObject generate_tilesets(GBARom *rom);
+    QJsonObject generate_tilesets_individually(GBARom *rom);
 
 
     QByteArray decompress(GBARom *rom, int offset);

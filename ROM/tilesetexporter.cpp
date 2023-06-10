@@ -37,6 +37,7 @@ QJsonObject TilesetExporter::generate_tilesets(GBARom *rom)
 {
     QList<int> primaries = this->primary_tilesets.keys();
     QJsonObject tilesets_position_offsets;
+    tilesets_position_offsets.insert("@mode", "all-in-one");
 
     for (int i = 0; i < primaries.count(); i++)
     {
@@ -49,17 +50,16 @@ QJsonObject TilesetExporter::generate_tilesets(GBARom *rom)
         {
             QJsonObject tileset2 = this->secondary_tilesets.value(secondaries_to_primary_tileset.values(primaries.at(i)).at(j));
             QImage block = this->generate_block_image(rom, tileset1,tileset2);
-            //block.save("/tmp/test/" + QString("%1_%2.png").arg(primaries.at(i),7,16).arg(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),7,16) );
             if (j==0) //create primary tileset at first run
             {
                 images.append(this->generate_tileset_image(rom, tileset1, &block));
                 tileset_pos += images.last().height()/16*8;
                 current_tileset_position_offsets.insert("min", images.last().height()/16*8);
-                images.last().save("/tmp/test/" + QString("%1.png").arg(primaries.at(i),7,16));
+                //images.last().save("/tmp/test/" + QString("%1.png").arg(primaries.at(i),7,16));
             }
             images.append(this->generate_tileset_image(rom, tileset2, &block));
             current_tileset_position_offsets.insert(QString::number(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),16), tileset_pos);
-            images.last().save("/tmp/test/" + QString("%1.png").arg(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),7,16));
+            //images.last().save("/tmp/test/" + QString("%1.png").arg(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),7,16));
             tileset_pos += images.last().height()/16*8;
         }
         tilesets_position_offsets.insert(QString::number(primaries.at(i),16), current_tileset_position_offsets);
@@ -80,11 +80,43 @@ QJsonObject TilesetExporter::generate_tilesets(GBARom *rom)
         img = img.scaledToWidth(256);
         img.save(this->path + "tileset_" + QString::number(primaries.at(i),16) + ".png");
     }
-
-    //qDebug() << secondaries_to_primary_tileset.values(primaries.at(0)).count()
-    //         << secondaries_to_primary_tileset.values(primaries.at(1)).count(); //secondaries_to_primary_tileset.count();
     return tilesets_position_offsets;
 }
+
+QJsonObject TilesetExporter::generate_tilesets_individually(GBARom *rom)
+{
+    QList<int> primaries = this->primary_tilesets.keys();
+    QJsonObject result;
+    result.insert("@mode", "individual");
+    QJsonArray list;
+
+
+    for (int i = 0; i < primaries.count(); i++)
+    {
+        QJsonObject tileset1 = this->primary_tilesets.value(primaries.at(i));
+        for (int j = 0; j < secondaries_to_primary_tileset.values(primaries.at(i)).count(); j++)
+        {
+            QJsonObject tileset2 = this->secondary_tilesets.value(secondaries_to_primary_tileset.values(primaries.at(i)).at(j));
+            QImage block = this->generate_block_image(rom, tileset1,tileset2);
+            QImage tileset1_img = this->generate_tileset_image(rom, tileset1, &block);
+            QImage tileset2_img = this->generate_tileset_image(rom, tileset2, &block);
+
+
+            QImage img(128,tileset1_img.height() + tileset2_img.height(), QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::transparent);
+            QPainter painter(&img);
+            painter.drawImage(0,0,tileset1_img);
+            painter.drawImage(0,tileset1_img.height(),tileset2_img);
+            painter.end();
+            list.append(QString::number(primaries.at(i),16) + "_" + QString::number(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),16));
+            img = img.scaledToWidth(256);
+            img.save(this->path + "tileset_" + QString::number(primaries.at(i),16) + "_" + QString::number(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),16) + ".png");
+        }
+    }
+    result.insert("@list", list);
+    return result;
+}
+
 
 
 QByteArray TilesetExporter::decompress(GBARom *rom, int offset)

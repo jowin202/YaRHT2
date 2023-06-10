@@ -15,6 +15,7 @@ SOURCES += \
     ROM/mapexporter.cpp \
     ROM/maptorxio.cpp \
     ROM/offsetfinder.cpp \
+    ROM/scriptextractor.cpp \
     ROM/tilesetexporter.cpp \
     RXIO2/autotileset.cpp \
     RXIO2/factory.cpp \
@@ -32,6 +33,7 @@ HEADERS += \
     ROM/mapexporter.h \
     ROM/maptorxio.h \
     ROM/offsetfinder.h \
+    ROM/scriptextractor.h \
     ROM/tilesetexporter.h \
     RXIO2/autotileset.h \
     RXIO2/factory.h \

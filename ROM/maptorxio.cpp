@@ -2,9 +2,12 @@
 #include "RXIO2/factory.h"
 #include "RXIO2/writer.h"
 
-MapToRXIO::MapToRXIO(QString path, QJsonArray map_data, QJsonObject tileset_pos_information, QJsonArray map_names, QObject *parent)
+#include "ROM/scriptextractor.h"
+
+MapToRXIO::MapToRXIO(GBARom *rom, QString path, QJsonArray map_data, QJsonObject tileset_pos_information, QJsonArray map_names, QObject *parent)
     : QObject{parent}
 {
+    this->rom = rom;
     if (!path.endsWith(QDir::separator()))
         this->path = path + QDir::separator();
     else this->path = path;
@@ -41,7 +44,6 @@ void MapToRXIO::write_data_to_rxio_files()
 
             this->write_map(map_id, current_map);
 
-            qDebug() << i << j << QString::number(current_map.value("tileset1_offset").toInt(),16) << QString::number(current_map.value("tileset2_offset").toInt(),16);
             QString name = map_names.at(current_map.value("name_index").toInt()-names_offset).toString();
             int parent = 0;
             if (!this->names_already_used.contains(name)) this->names_already_used.insert(name, map_id);
@@ -59,6 +61,7 @@ void MapToRXIO::write_map(int id, QJsonObject map)
 {
     int height = map.value("height").toInt();
     int width = map.value("width").toInt();
+
     QJsonDocument *map_doc = Factory().create_new_map();
     QJsonObject map_object = map_doc->object();
 
@@ -83,10 +86,42 @@ void MapToRXIO::write_map(int id, QJsonObject map)
     data.insert("z", 3);
     map_object.insert("@data", data);
 
-    map_object.insert("@tileset_id",this->tileset_offset_to_id.value(QString::number(map.value("tileset1_offset").toInt(),16)));
+    if (this->tileset_pos_information.value("@mode").toString() == "all-in-one")
+        map_object.insert("@tileset_id",this->tileset_offset_to_id.value(QString::number(map.value("tileset1_offset").toInt(),16)));
+    else if (this->tileset_pos_information.value("@mode").toString() == "individual")
+        map_object.insert("@tileset_id",this->tileset_offset_to_id.value(QString::number(map.value("tileset1_offset").toInt(),16) + "_" + QString::number(map.value("tileset2_offset").toInt(),16)));
 
     map_object.insert("@height", height);
     map_object.insert("@width", width);
+
+    QJsonObject events = map_object.value("@events").toObject();
+    int event_id = 1;
+
+    QJsonArray signposts = map.value("signposts").toArray();
+    for (int i = 0; i < signposts.count(); i++)
+    {
+        while (events.contains(QString::number(event_id)))
+            event_id++;
+
+        QJsonObject event = Factory().create_event(event_id, signposts.at(i).toObject().value("x").toInt(), signposts.at(i).toObject().value("y").toInt());
+        QJsonObject text_event = ScriptExtractor(rom, signposts.at(i).toObject().value("script_offset").toInt()).get_messages_from_msgbox();
+        if (text_event.contains("RXClass"))
+        {
+            QJsonArray pages = event.value("@pages").toArray();
+            QJsonObject first_page = pages.at(0).toObject();
+            QJsonArray list = first_page.value("@list").toArray();
+            list.insert(0,text_event);
+            first_page.insert("@list", list);
+            pages.removeAt(0);
+            pages.insert(0,first_page);
+            event.insert("@pages", pages);
+        }
+
+        events.insert(QString::number(event_id), event);
+    }
+
+    map_object.insert("@events", events);
+
 
     map_doc->setObject(map_object);
     Writer writer(map_doc, path + QString("Map%1.rxdata").arg(id, 3, 10, QChar('0')), false, false);
@@ -99,13 +134,30 @@ void MapToRXIO::write_tilesets()
     tilesets.append(QJsonValue::Null);
 
     QStringList keys = tileset_pos_information.keys();
-    for (int i = 0; i < keys.count(); i++)
+    if (tileset_pos_information.value("@mode").toString() == "individual")
     {
-        QJsonObject tileset = Factory().create_new_tileset(i+1);
-        tileset.insert("@name", keys.at(i));
-        tileset.insert("@tileset_name", "tileset_" + keys.at(i));
-        tileset_offset_to_id.insert(keys.at(i),i+1);
-        tilesets.append(tileset);
+        //all tilesets in an own file
+        QJsonArray list = tileset_pos_information.value("@list").toArray();
+        for (int i = 0; i < list.count(); i++)
+        {
+            QJsonObject tileset = Factory().create_new_tileset(i+1);
+            tileset.insert("@name", list.at(i).toString());
+            tileset.insert("@tileset_name", "tileset_" + list.at(i).toString());
+            tileset_offset_to_id.insert(list.at(i).toString(),i+1);
+            tilesets.append(tileset);
+        }
+    }
+    else if (tileset_pos_information.value("@mode").toString() == "all-in-one")
+    {
+        //secondary tilesets compiled to primary tileset
+        for (int i = 0; i < keys.count(); i++)
+        {
+            QJsonObject tileset = Factory().create_new_tileset(i+1);
+            tileset.insert("@name", keys.at(i));
+            tileset.insert("@tileset_name", "tileset_" + keys.at(i));
+            tileset_offset_to_id.insert(keys.at(i),i+1);
+            tilesets.append(tileset);
+        }
     }
 
     QJsonDocument tileset_file;

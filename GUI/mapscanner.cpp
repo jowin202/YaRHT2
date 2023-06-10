@@ -89,7 +89,13 @@ void MapScanner::on_button_next_clicked()
 
         MapExporter exporter(output_dir + "Graphics/Tilesets");
         map_data = exporter.export_maps(rom, this->ui->spin_map_bank_header_offset->value());
-        tileset_pos_information = exporter.tileset_exporter->generate_tilesets(rom);
+
+        //all tilesets in a different file
+        tileset_pos_information = exporter.tileset_exporter->generate_tilesets_individually(rom);
+
+        //all-in-one-export
+        //tileset_pos_information = exporter.tileset_exporter->generate_tilesets(rom);
+
         this->ui->textEdit_tilesets->append(QString("Found %1 primary and %2 secondary tilesets")
                                             .arg(exporter.tileset_exporter->primary_tilesets.count())
                                             .arg(exporter.tileset_exporter->secondary_tilesets.count()));
@@ -100,7 +106,7 @@ void MapScanner::on_button_next_clicked()
         QDir dir(output_dir);
         dir.mkpath(output_dir + "Data");
         this->create_project_files();
-        MapToRXIO rpgmaker_converter(output_dir + "Data", map_data, tileset_pos_information, map_names);
+        MapToRXIO rpgmaker_converter(rom, output_dir + "Data", map_data, tileset_pos_information, map_names);
         rpgmaker_converter.write_data_to_rxio_files();
     }
 }

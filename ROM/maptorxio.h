@@ -8,11 +8,13 @@
 #include <QJsonValue>
 #include <QJsonDocument>
 
+class GBARom;
+
 class MapToRXIO : public QObject
 {
     Q_OBJECT
 public:
-    explicit MapToRXIO(QString path, QJsonArray map_data, QJsonObject tileset_pos_information, QJsonArray map_names, QObject *parent = nullptr);
+    explicit MapToRXIO(GBARom *rom, QString path, QJsonArray map_data, QJsonObject tileset_pos_information, QJsonArray map_names, QObject *parent = nullptr);
 
     void write_data_to_rxio_files();
 
@@ -24,6 +26,7 @@ public:
 
 
 private:
+    GBARom *rom;
     QString path;
     QJsonArray map_data;
     QJsonObject tileset_pos_information;
