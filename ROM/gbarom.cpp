@@ -108,6 +108,8 @@ QString GBARom::readText(int pos, int len)
             result += "♀";
         else if (c == 0xB5)
             result += "♂";
+        else if (c == 0xFB)
+            result += ": ";
         else if (c == 0x00)
             result += " ";
         else if (c == 0xFF)

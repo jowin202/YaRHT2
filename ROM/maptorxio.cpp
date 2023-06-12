@@ -97,6 +97,49 @@ void MapToRXIO::write_map(int id, QJsonObject map)
     QJsonObject events = map_object.value("@events").toObject();
     int event_id = 1;
 
+
+
+    QJsonArray teleporters = map.value("warp_events").toArray();
+    for (int i = 0; i < teleporters.count(); i++)
+    {
+        while (events.contains(QString::number(event_id)))
+            event_id++;
+
+        QJsonObject event = Factory().create_event(event_id, teleporters.at(i).toObject().value("x").toInt(), teleporters.at(i).toObject().value("y").toInt());
+
+        int target_map = teleporters.at(i).toObject().value("target_map").toInt();
+        int target_bank = teleporters.at(i).toObject().value("target_bank").toInt();
+        int target_warp_no = teleporters.at(i).toObject().value("target_warp_no").toInt();
+        QJsonObject target_warp_obj = map_data.at(target_bank).toArray().at(target_map).toObject().value("warp_events").toArray().at(target_warp_no).toObject();
+
+
+        QJsonArray params;
+        params.append(0);
+        params.append(this->map_num_transformation.value(QPair<int,int>(target_bank,target_map)));
+        params.append(target_warp_obj.value("x").toInt()); //x
+        params.append(target_warp_obj.value("y").toInt()); //y
+        params.append(0);
+        QJsonObject teleport_event = Factory().create_event_command(201,0, params);
+
+        QJsonArray p;
+        p.append("Warp Event");
+        QJsonObject comment_event = Factory().create_event_command(108,0,p);
+
+
+        QJsonArray pages = event.value("@pages").toArray();
+        QJsonObject first_page = pages.at(0).toObject();
+        QJsonArray list = first_page.value("@list").toArray();
+
+        list.insert(0,teleport_event);
+        list.insert(0,comment_event);
+        first_page.insert("@list", list);
+        pages.removeAt(0);
+        pages.insert(0,first_page);
+        event.insert("@pages", pages);
+        events.insert(QString::number(event_id), event);
+    }
+
+
     QJsonArray signposts = map.value("signposts").toArray();
     for (int i = 0; i < signposts.count(); i++)
     {
@@ -110,13 +153,18 @@ void MapToRXIO::write_map(int id, QJsonObject map)
             QJsonArray pages = event.value("@pages").toArray();
             QJsonObject first_page = pages.at(0).toObject();
             QJsonArray list = first_page.value("@list").toArray();
+
+            QJsonArray p;
+            p.append(QString("Signpost Script Offset: %1").arg(signposts.at(i).toObject().value("script_offset").toInt(),0,16));
+            QJsonObject comment_event = Factory().create_event_command(108,0,p);
+
             list.insert(0,text_event);
+            list.insert(0,comment_event);
             first_page.insert("@list", list);
             pages.removeAt(0);
             pages.insert(0,first_page);
             event.insert("@pages", pages);
         }
-
         events.insert(QString::number(event_id), event);
     }
 
