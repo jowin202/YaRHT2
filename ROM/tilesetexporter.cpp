@@ -111,6 +111,7 @@ QJsonObject TilesetExporter::generate_tilesets_individually(GBARom *rom)
             list.append(QString::number(primaries.at(i),16) + "_" + QString::number(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),16));
             img = img.scaledToWidth(256);
             img.save(this->path + "tileset_" + QString::number(primaries.at(i),16) + "_" + QString::number(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),16) + ".png");
+            //block.save(this->path + "block_" + QString::number(primaries.at(i),16) + "_" + QString::number(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),16) + ".png");
         }
     }
     result.insert("@list", list);
@@ -199,8 +200,6 @@ QJsonArray TilesetExporter::get_palette(GBARom *rom, int offset, bool compressed
         color.append(255); //alpha_channel
         colors.append(color);
     }
-    if (colors.at(1) == colors.at(2) && colors.at(2) == colors.at(3) && colors.at(3) == colors.at(4))
-        return QJsonArray();
 
     return colors;
 }
@@ -212,7 +211,8 @@ QImage TilesetExporter::generate_block_image(GBARom *rom, QJsonObject tileset1, 
     for (i = 0; i < 7; i++)
     {
         QJsonArray pal = this->get_palette(rom, tileset1.value("palette_offset").toInt() + 32*i);
-        if (pal.count() == 0) break;
+        if (pal.at(1) == pal.at(2) && pal.at(2) == pal.at(3) && pal.at(3) == pal.at(4))
+            break; //skip if invalid and get palette from secondary
         palettes.append(pal);
     }
     for ( ; i < 16; i++)
