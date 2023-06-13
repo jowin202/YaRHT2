@@ -199,16 +199,23 @@ QJsonArray TilesetExporter::get_palette(GBARom *rom, int offset, bool compressed
         color.append(255); //alpha_channel
         colors.append(color);
     }
+    if (colors.at(1) == colors.at(2) && colors.at(2) == colors.at(3) && colors.at(3) == colors.at(4))
+        return QJsonArray();
 
     return colors;
 }
 
 QImage TilesetExporter::generate_block_image(GBARom *rom, QJsonObject tileset1, QJsonObject tileset2)
 {
+    int i;
     QJsonArray palettes;
-    for (int i = 0; i < 6; i++)
-        palettes.append(this->get_palette(rom, tileset1.value("palette_offset").toInt() + 32*i));
-    for (int i = 6; i < 16; i++)
+    for (i = 0; i < 7; i++)
+    {
+        QJsonArray pal = this->get_palette(rom, tileset1.value("palette_offset").toInt() + 32*i);
+        if (pal.count() == 0) break;
+        palettes.append(pal);
+    }
+    for ( ; i < 16; i++)
         palettes.append(this->get_palette(rom, tileset2.value("palette_offset").toInt() + 32*i));
 
     QByteArray image_data1, image_data2;
