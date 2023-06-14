@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QDir>
+#include <QList>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonValue>
@@ -38,6 +39,10 @@ private:
     QJsonDocument map_info_file;
     QMap<QString,int> names_already_used;
     QMap<QString,int> tileset_offset_to_id;
+
+    QJsonArray map_connections;
+    QList< QPair<int,int> > already_connected_maps;
+
 
 signals:
 

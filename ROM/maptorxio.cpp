@@ -55,6 +55,10 @@ void MapToRXIO::write_data_to_rxio_files()
     }
     map_info_file.setObject(map_infos);
     Writer writer(&map_info_file, path + "MapInfos.rxdata", false, false);
+    QJsonDocument connections;
+    connections.setArray(this->map_connections);
+    Writer writer2(&connections, path + "map_connections.dat", false, false);
+
 }
 
 void MapToRXIO::write_map(int id, QJsonObject map)
@@ -169,10 +173,44 @@ void MapToRXIO::write_map(int id, QJsonObject map)
     }
 
     map_object.insert("@events", events);
-
-
     map_doc->setObject(map_object);
     Writer writer(map_doc, path + QString("Map%1.rxdata").arg(id, 3, 10, QChar('0')), false, false);
+
+
+
+    //connections
+    QJsonArray conn = map.value("map_connections").toArray();
+    for (int i = 0; i < conn.count(); i++)
+    {
+        int map = conn.at(i).toObject().value("map").toInt();
+        int bank = conn.at(i).toObject().value("bank").toInt();
+        int target_map = this->map_num_transformation.value(QPair<int,int>(bank,map));
+        if (this->already_connected_maps.contains(QPair<int,int>(id,target_map)) || this->already_connected_maps.contains(QPair<int,int>(target_map,id)))
+            continue;
+        this->already_connected_maps.append(QPair<int,int>(id,target_map));
+
+        QJsonArray result;
+
+        QString dir;
+        QString dir_op;
+        switch (conn.at(i).toObject().value("direction").toInt())
+        {
+        case 1: dir = "S"; dir_op = "N"; break;
+        case 2: dir = "N"; dir_op = "S"; break;
+        case 3: dir = "W"; dir_op = "E"; break;
+        case 4: dir = "E"; dir_op = "W"; break;
+        default: continue;
+        }
+
+        result.append(id);
+        result.append(dir);
+        result.append(conn.at(i).toObject().value("offset").toInt());
+        result.append(target_map);
+        result.append(dir_op);
+        result.append(0);
+        this->map_connections.append(result);
+    }
+
     delete map_doc;
 }
 
