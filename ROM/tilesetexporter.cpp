@@ -91,6 +91,8 @@ QJsonObject TilesetExporter::generate_tilesets_individually(GBARom *rom)
     QJsonArray list;
 
 
+    int tileset1_height = 0;
+
     for (int i = 0; i < primaries.count(); i++)
     {
         QJsonObject tileset1 = this->primary_tilesets.value(primaries.at(i));
@@ -100,13 +102,14 @@ QJsonObject TilesetExporter::generate_tilesets_individually(GBARom *rom)
             QImage block = this->generate_block_image(rom, tileset1,tileset2);
             QImage tileset1_img = this->generate_tileset_image(rom, tileset1, &block);
             QImage tileset2_img = this->generate_tileset_image(rom, tileset2, &block);
+            tileset1_height = qMax(tileset1_img.height(), tileset1_height); //do this for emerald
 
 
-            QImage img(128,tileset1_img.height() + tileset2_img.height(), QImage::Format_ARGB32_Premultiplied);
+            QImage img(128,tileset1_height + tileset2_img.height(), QImage::Format_ARGB32_Premultiplied);
             img.fill(Qt::transparent);
             QPainter painter(&img);
             painter.drawImage(0,0,tileset1_img);
-            painter.drawImage(0,tileset1_img.height(),tileset2_img);
+            painter.drawImage(0,tileset1_height,tileset2_img);
             painter.end();
             list.append(QString::number(primaries.at(i),16) + "_" + QString::number(secondaries_to_primary_tileset.values(primaries.at(i)).at(j),16));
             img = img.scaledToWidth(256);

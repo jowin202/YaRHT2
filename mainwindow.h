@@ -3,6 +3,7 @@
 
 #include <QMainWindow>
 #include <QDragEnterEvent>
+#include <QFileDialog>
 #include <QMimeData>
 
 class GBARom;
@@ -23,7 +24,11 @@ public:
     void dropEvent(QDropEvent *event);
 
 private slots:
-    void on_button_rom_clicked();
+    void on_button_maps_clicked();
+
+    void on_button_browse_clicked();
+
+    void on_button_pokemon_clicked();
 
 private:
     Ui::MainWindow *ui;

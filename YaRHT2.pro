@@ -11,10 +11,14 @@ CONFIG += c++11
 SOURCES += \
     GUI/hexspin.cpp \
     GUI/mapscanner.cpp \
+    GUI/pokemonscanner.cpp \
+    ROM/gbaimage.cpp \
+    ROM/gbapalette.cpp \
     ROM/gbarom.cpp \
     ROM/mapexporter.cpp \
     ROM/maptorxio.cpp \
     ROM/offsetfinder.cpp \
+    ROM/pokemonexporter.cpp \
     ROM/scriptextractor.cpp \
     ROM/tilesetexporter.cpp \
     RXIO2/autotileset.cpp \
@@ -29,10 +33,14 @@ SOURCES += \
 HEADERS += \
     GUI/hexspin.h \
     GUI/mapscanner.h \
+    GUI/pokemonscanner.h \
+    ROM/gbaimage.h \
+    ROM/gbapalette.h \
     ROM/gbarom.h \
     ROM/mapexporter.h \
     ROM/maptorxio.h \
     ROM/offsetfinder.h \
+    ROM/pokemonexporter.h \
     ROM/scriptextractor.h \
     ROM/tilesetexporter.h \
     RXIO2/autotileset.h \
@@ -45,6 +53,7 @@ HEADERS += \
 
 FORMS += \
     GUI/mapscanner.ui \
+    GUI/pokemonscanner.ui \
     mainwindow.ui
 
 # Default rules for deployment.

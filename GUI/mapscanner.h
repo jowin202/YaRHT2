@@ -18,7 +18,7 @@ class MapScanner : public QWidget
     Q_OBJECT
 
 public:
-    explicit MapScanner(GBARom *rom, QString path, QString out_dir);
+    explicit MapScanner(GBARom *rom, QString out_dir);
     ~MapScanner();
 
 private slots:
@@ -31,7 +31,6 @@ private slots:
 private:
     Ui::MapScanner *ui;
     GBARom *rom;
-    QString path;
     QString output_dir;
 
     QJsonObject tileset_pos_information;

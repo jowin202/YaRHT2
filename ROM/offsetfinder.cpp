@@ -148,3 +148,28 @@ int OffsetFinder::find_map_encounter_offset_RU_SA(GBARom *rom)
     }
     return -1;
 }
+
+int OffsetFinder::find_pokemon_name_offset(GBARom *rom)
+{
+    return rom->read_offset(0x144);
+}
+
+int OffsetFinder::find_front_sprite_offset(GBARom *rom)
+{
+    return rom->read_offset(0x128);
+}
+
+int OffsetFinder::find_back_sprite_offset(GBARom *rom)
+{
+    return rom->read_offset(0x12C);
+}
+
+int OffsetFinder::find_pokemon_palette_offset(GBARom *rom)
+{
+    return rom->read_offset(0x130);
+}
+
+int OffsetFinder::find_pokemon_shiny_palette_offset(GBARom *rom)
+{
+    return rom->read_offset(0x134);
+}

@@ -128,3 +128,56 @@ QString GBARom::readText_until_FF(int pos, int *expected_length)
     *expected_length = i;
     return this->readText(pos,i);
 }
+
+QByteArray GBARom::decompress(int offset)
+{
+    int length = this->read24bit(offset+1);
+    QByteArray result(length, '\0');
+    int dest_pos = 0;
+    offset += 4;
+
+    while (true)
+    {
+        int flags = this->read8bit(offset); offset++;
+        for (int i = 0; i < 8; i++)
+        {
+            if ((flags & 0x80) != 0)
+            {
+                int v1 = this->read8bit(offset); offset++;
+                int v2 = this->read8bit(offset); offset++;
+
+                int size = (v1 >> 4) + 3;
+                int dist = ((v1 & 0xF) << 8 | v2) + 1;
+
+                int pos = dest_pos - dist;
+
+                if (dest_pos + size > length)
+                {
+                    //should not happen
+                    size = length - dest_pos;
+                }
+
+                if (pos < 0)
+                {
+                    qDebug() << "compression error";
+                    return QByteArray();
+                    //exit(1);
+                }
+
+                for (int j = 0; j < size; j++)
+                {
+                    result[dest_pos] = result[pos+j];
+                    dest_pos++;
+                }
+            }
+            else
+            {
+                result[dest_pos] = this->read8bit(offset); offset++;
+                dest_pos++;
+            }
+            flags <<= 1;
+            if (dest_pos == length)
+                return result;
+        }
+    }
+}

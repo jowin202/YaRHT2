@@ -152,23 +152,23 @@ void MapToRXIO::write_map(int id, QJsonObject map)
 
         QJsonObject event = Factory().create_event(event_id, signposts.at(i).toObject().value("x").toInt(), signposts.at(i).toObject().value("y").toInt());
         QJsonObject text_event = ScriptExtractor(rom, signposts.at(i).toObject().value("script_offset").toInt()).get_messages_from_msgbox();
+
+        QJsonArray pages = event.value("@pages").toArray();
+        QJsonObject first_page = pages.at(0).toObject();
+        QJsonArray list = first_page.value("@list").toArray();
+
+        QJsonArray p;
+        p.append(QString("Signpost Script Offset: %1").arg(signposts.at(i).toObject().value("script_offset").toInt(),0,16));
+        QJsonObject comment_event = Factory().create_event_command(108,0,p);
+
         if (text_event.contains("RXClass"))
-        {
-            QJsonArray pages = event.value("@pages").toArray();
-            QJsonObject first_page = pages.at(0).toObject();
-            QJsonArray list = first_page.value("@list").toArray();
-
-            QJsonArray p;
-            p.append(QString("Signpost Script Offset: %1").arg(signposts.at(i).toObject().value("script_offset").toInt(),0,16));
-            QJsonObject comment_event = Factory().create_event_command(108,0,p);
-
             list.insert(0,text_event);
-            list.insert(0,comment_event);
-            first_page.insert("@list", list);
-            pages.removeAt(0);
-            pages.insert(0,first_page);
-            event.insert("@pages", pages);
-        }
+        list.insert(0,comment_event);
+        first_page.insert("@list", list);
+        pages.removeAt(0);
+        pages.insert(0,first_page);
+        event.insert("@pages", pages);
+
         events.insert(QString::number(event_id), event);
     }
 

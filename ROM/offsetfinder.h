@@ -19,6 +19,14 @@ public:
     int find_map_encounter_offset_FR_LG(GBARom *rom);
     int find_map_encounter_offset_EM(GBARom *rom);
     int find_map_encounter_offset_RU_SA(GBARom *rom);
+
+
+    int find_pokemon_name_offset(GBARom *rom);
+    int find_front_sprite_offset(GBARom * rom);
+    int find_back_sprite_offset(GBARom * rom);
+    int find_pokemon_palette_offset(GBARom *rom);
+    int find_pokemon_shiny_palette_offset(GBARom *rom);
+
 };
 
 #endif // OFFSETFINDER_H

@@ -10,14 +10,13 @@
 #include "RXIO2/writer.h"
 
 
-MapScanner::MapScanner(GBARom *rom, QString path, QString out_dir) :
+MapScanner::MapScanner(GBARom *rom, QString out_dir) :
     QWidget(),
     ui(new Ui::MapScanner)
 {
     ui->setupUi(this);
     this->rom = rom;
     this->ui->stackedWidget->setCurrentIndex(0);
-    this->path = path;
     this->output_dir = out_dir;
 }
 

@@ -12,16 +12,25 @@ ScriptExtractor::ScriptExtractor(GBARom *rom, int offset)
 QJsonObject ScriptExtractor::get_messages_from_msgbox()
 {
     QJsonObject result;
-    if (this->rom->read8bit(offset) != 0x0F)
-        return result; //empty
 
-    int text_offset = this->rom->read_offset(offset+2);
-    if (text_offset <= 0) return result;
+    int byte;
 
-    int x;
-    QJsonArray p;
-    p.append(this->rom->readText_until_FF(text_offset,&x));
-    result = Factory().create_event_command(101,0,p);
+    while ((byte = this->rom->read8bit(offset)))
+    {
+        if (byte == 0x0F)
+        {
+            int text_offset = this->rom->read_offset(offset+2);
+            if (text_offset <= 0) return result;
+
+            int x;
+            QJsonArray p;
+            p.append(this->rom->readText_until_FF(text_offset,&x));
+            result = Factory().create_event_command(101,0,p);
+            return result;
+        }
+        offset++;
+    }
+
 
     return result;
 }
