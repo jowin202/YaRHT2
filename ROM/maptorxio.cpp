@@ -185,6 +185,37 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         events.insert(QString::number(event_id), event);
     }
 
+
+    QJsonArray persons = map.value("person_events").toArray();
+    for (int i = 0; i < persons.count(); i++)
+    {
+        while (events.contains(QString::number(event_id)))
+            event_id++;
+
+        QJsonObject event = Factory().create_event(event_id, persons.at(i).toObject().value("x").toInt(), persons.at(i).toObject().value("y").toInt());
+
+        QJsonArray pages = event.value("@pages").toArray();
+        QJsonObject first_page = pages.at(0).toObject();
+
+        QJsonObject graphic = Factory().create_page_graphic(QString("char_%1").arg(persons.at(i).toObject().value("pic_no").toInt(),3,10,QChar('0')),0,0,0,255,0,0);
+        first_page.insert("@graphic", graphic);
+
+        QJsonArray list = first_page.value("@list").toArray();
+
+        QJsonArray p;
+        p.append(QString("Person Script Offset: %1").arg(persons.at(i).toObject().value("script_offset").toInt(),0,16));
+        QJsonObject comment_event = Factory().create_event_command(108,0,p);
+        list.insert(0,comment_event);
+        first_page.insert("@list", list);
+
+        pages.removeAt(0);
+        pages.insert(0,first_page);
+        event.insert("@pages", pages);
+        events.insert(QString::number(event_id), event);
+    }
+
+
+
     map_object.insert("@events", events);
     map_doc->setObject(map_object);
     Writer writer(map_doc, path + QString("Map%1.rxdata").arg(id, 3, 10, QChar('0')), false, false);
