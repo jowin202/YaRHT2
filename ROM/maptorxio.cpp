@@ -161,11 +161,8 @@ void MapToRXIO::write_map(int id, QJsonObject map)
             QJsonArray p;
             p.append(QString("Signpost Script Offset: %1").arg(signposts.at(i).toObject().value("script_offset").toInt(),0,16));
             QJsonObject comment_event = Factory().create_event_command(108,0,p);
-            QJsonObject text_event = ScriptExtractor(rom, signposts.at(i).toObject().value("script_offset").toInt()).get_messages_from_msgbox();
-
-            if (text_event.contains("RXClass"))
-                list.insert(0,text_event);
-            list.insert(0,comment_event);
+            list = ScriptExtractor(rom, signposts.at(i).toObject().value("script_offset").toInt()).convert_script_to_rpgmaker_event_list();
+            list.insert(0,comment_event); //first line comment
 
         }
         else if (signposts.at(i).toObject().value("signpost_type").toInt() >= 5 && signposts.at(i).toObject().value("signpost_type").toInt() <= 7)
@@ -200,7 +197,8 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         QJsonObject graphic = Factory().create_page_graphic(QString("char_%1").arg(persons.at(i).toObject().value("pic_no").toInt(),3,10,QChar('0')),0,0,0,255,0,0);
         first_page.insert("@graphic", graphic);
 
-        QJsonArray list = first_page.value("@list").toArray();
+        QJsonArray list = ScriptExtractor(rom, persons.at(i).toObject().value("script_offset").toInt()).convert_script_to_rpgmaker_event_list();
+
 
         QJsonArray p;
         p.append(QString("Person Script Offset: %1").arg(persons.at(i).toObject().value("script_offset").toInt(),0,16));
