@@ -36,8 +36,13 @@ QJsonObject ScriptExtractor::get_messages_from_msgbox()
     return result;
 }
 
-QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
+QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(int map_id)
 {
+    Q_UNUSED(map_id);
+
+    //if (offset == 0x16851D)
+    //    qDebug() << "map id" << map_id;
+
     QJsonArray list;
     int start_offset = offset;
 
@@ -47,7 +52,7 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
 
         if (byte == 0x0F) //msgbox with type
         {
-            offset++; //skip on byte
+            offset++; //skip on byte (zero)
             int len; //not used
             QJsonArray p;
             int text_offset = this->rom->read_offset(offset);
@@ -55,16 +60,88 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append(this->rom->readText_until_FF(text_offset,&len));
             list.append(Factory().create_event_command(101,0,p));
 
-            offset += 1; //TODO: skipping 1 bytes and do not know why
+            int flag1 = this->rom->read8bit(offset);
+            offset += 1;
 
-            int flag = this->rom->read8bit(offset++);
-            if (flag == 5)
+            if (flag1 == 9) //empirical
             {
+                int flag2 = this->rom->read8bit(offset++);
+                if (flag2 == 5)
+                {
+                    QJsonArray p;
+                    p.append("[Last Text was a YES-NO question]");
+                    list.append(Factory().create_event_command(108,0,p));
+                }
+            }
+            else if (flag1 == 0x1A)
+            {
+                //giveitem2 is followed the text message (e.g. mount moon, fossils)
+                offset += 2; //skip 2 bytes
+
                 QJsonArray p;
-                p.append("[Last Text was a YES-NO question]");
+                int v1 = rom->read16bit(offset); //item
+                offset += 2;
+
+                offset += 3; //skip 3 bytes
+
+                int v2 = rom->read16bit(offset); //amount
+                offset += 2;
+
+                offset += 3; //skip 3 bytes
+
+                int v3 = rom->read16bit(offset); //sound effect
+                offset += 2;
+
+                offset += 2; //skipping 2 more
+
+
+                p.append("giveitem2 " + QString("0x%1 0x%2 0x%3").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')).arg(v3,4,16,QChar('0')));
                 list.append(Factory().create_event_command(108,0,p));
             }
+            else
+            {
+                qDebug() << "TODO: msgbox plus some unknown flag";
+            }
 
+
+        }
+
+        else if (byte == 0x31) //fanfare
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+
+            p.append("fanfare " + QString("0x%1").arg(v1,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x32) //wait fanfare
+        {
+            QJsonArray p;
+
+            p.append("wait fanfare");
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
+
+        else if (byte == 0x60) //check trainerflag
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+
+            p.append("check trainerflag " + QString("0x%1").arg(v1,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
+        else if (byte == 0x64) //move offscreen
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+
+            p.append("move offscreen " + QString("0x%1").arg(v1,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
         }
         else if (byte == 0x67) //preparemsg --> message, but simple
         {
@@ -141,7 +218,28 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("pause " + QString("0x%1").arg(v1,4,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+        else if (byte == 0x83) //buffernumber
+        {
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+            int v2 = rom->read16bit(offset);
+            offset += 2;
 
+            QJsonArray p;
+            p.append("buffernumber " + QString("0x%1 0x%2").arg(v1,2,16,QChar('0')).arg(v2,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x84) //bufferstd
+        {
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+            int v2 = rom->read16bit(offset);
+            offset += 2;
+
+            QJsonArray p;
+            p.append("bufferstd " + QString("0x%1 0x%2").arg(v1,2,16,QChar('0')).arg(v2,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
         else if (byte == 0x8F) //random
         {
             QJsonArray p;
@@ -208,6 +306,12 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("textcolor " + QString("special 0x%1").arg(v1,2,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+        else if (byte == 0xCF) //executeram
+        {
+            QJsonArray p;
+            p.append("executeram");
+            list.append(Factory().create_event_command(108,0,p));
+        }
         else if (byte == 0x05) //goto
         {
             int goto_offset = rom->read_offset(offset);
@@ -217,6 +321,69 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("goto " + QString("0x%1").arg(goto_offset,8,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+
+
+        else if (byte == 0x75) //showpokepic
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+            int v3 = rom->read8bit(offset);
+            offset += 1;
+
+            p.append("showpokepic " + QString("0x%1 0x%2 0x%3").arg(v1,4,16,QChar('0')).arg(v2,2,16,QChar('0')).arg(v3,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x76) //hidepokepic
+        {
+            QJsonArray p;
+            p.append("hidepokepic");
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
+
+        else if (byte == 0x78) //braille
+        {
+            int braille_offset = rom->read_offset(offset);
+            offset += 4;
+
+            QJsonArray p;
+            p.append("braille " + QString("0x%1").arg(braille_offset,8,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
+        else if (byte == 0xD3) //braille2
+        {
+            int braille_offset = rom->read_offset(offset);
+            offset += 4;
+
+            QJsonArray p;
+            p.append("braille2 " + QString("0x%1").arg(braille_offset,8,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x79) //givepokemon
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+            int v3 = rom->read16bit(offset);
+            offset += 2;
+            int v4 = rom->read32bit(offset);
+            offset += 4;
+            int v5 = rom->read32bit(offset);
+            offset += 4;
+            int v6 = rom->read8bit(offset);
+            offset += 1;
+
+            p.append("givepokemon " + QString("0x%1 0x%2 0x%3 0x%4 0x%5 0x%6").arg(v1,4,16,QChar('0')).arg(v2,2,16,QChar('0')).arg(v3,4,16,QChar('0')).arg(v4,8,16,QChar('0')).arg(v5,8,16,QChar('0')).arg(v6,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
+
         else if (byte == 0x06) //if with jump
         {
             QJsonArray p;
@@ -252,6 +419,17 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("compare " + QString("0x%1 0x%2").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+        else if (byte == 0x22) //comparevars
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+            int v2 = rom->read16bit(offset);
+            offset += 2;
+
+            p.append("comparevars " + QString("0x%1 0x%2").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
 
         else if (byte == 0x1a) //giveitem
         {
@@ -271,7 +449,51 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("giveitem " + QString("0x%1 0x%2").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+        else if (byte == 0x44) //additem
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset); //item
+            offset += 2;
+            int v2 = rom->read16bit(offset); //amount
+            offset += 2;
 
+            p.append("additem " + QString("0x%1 0x%2").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x46) //checkitemsroom
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset); //item
+            offset += 2;
+            int v2 = rom->read16bit(offset); //amount
+            offset += 2;
+
+            p.append("checkitemsroom " + QString("0x%1 0x%2").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x47) //checkitem
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset); //item
+            offset += 2;
+            int v2 = rom->read16bit(offset); //amount
+            offset += 2;
+
+            p.append("checkitem " + QString("0x%1 0x%2").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
+
+
+        else if (byte == 0x7E) //bufferfirstpokemon
+        {
+            QJsonArray p;
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+
+            p.append("bufferfirstpokemon " + QString("0x%1").arg(v1,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
 
         else if (byte == 0x7F) //bufferpartypokemon
         {
@@ -281,7 +503,18 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             int v2 = rom->read16bit(offset);
             offset += 2;
 
-            p.append("bufferpartypokemon " + QString("0x%1 0x%2").arg(v1,1,16,QChar('0')).arg(v2,4,16,QChar('0')));
+            p.append("bufferpartypokemon " + QString("0x%1 0x%2").arg(v1,2,16,QChar('0')).arg(v2,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x80) //bufferitem
+        {
+            QJsonArray p;
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+            int v2 = rom->read16bit(offset);
+            offset += 2;
+
+            p.append("bufferitem " + QString("0x%1 0x%2").arg(v1,2,16,QChar('0')).arg(v2,4,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
 
@@ -332,6 +565,45 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
                 p.append("trainerbattle_with_script_no_music " + QString("0x%1 0x%2 0x%3 0x%4 0x%5").arg(trainer,4,16,QChar('0')).arg(local_id,4,16,QChar('0')).arg(tmp_offset1,8,16,QChar('0')).arg(tmp_offset2,8,16,QChar('0')).arg(tmp_offset3,8,16,QChar('0')));
                 list.append(Factory().create_event_command(108,0,p));
             }
+            else if (type == 2) //TRAINER_BATTLE_CONTINUE_SCRIPT
+            {
+                int tmp_offset1 = rom->read_offset(offset); //text
+                offset += 4;
+                int tmp_offset2 = rom->read_offset(offset); //text
+                offset += 4;
+                int tmp_offset3 = rom->read_offset(offset); //event script
+                offset += 4;
+
+                QJsonArray p;
+                p.append("trainerbattle_with_continue_script " + QString("0x%1 0x%2 0x%3 0x%4 0x%5").arg(trainer,4,16,QChar('0')).arg(local_id,4,16,QChar('0')).arg(tmp_offset1,8,16,QChar('0')).arg(tmp_offset2,8,16,QChar('0')).arg(tmp_offset3,8,16,QChar('0')));
+                list.append(Factory().create_event_command(108,0,p));
+            }
+            else if (type == 3) //TRAINER_BATTLE_SINGLE_NO_INTRO_TEXT
+            {
+                int tmp_offset1 = rom->read_offset(offset); //text
+                offset += 4;
+
+                QJsonArray p;
+                p.append("trainerbattle_single_no_intro_text " + QString("0x%1 0x%2 0x%3").arg(trainer,4,16,QChar('0')).arg(local_id,4,16,QChar('0')).arg(tmp_offset1,8,16,QChar('0')));
+                list.append(Factory().create_event_command(108,0,p));
+            }
+            else if (type == 4) //TRAINER_BATTLE_DOUBLE
+            {
+                int tmp_offset1 = rom->read_offset(offset); //text
+                offset += 4;
+                int tmp_offset2 = rom->read_offset(offset); //text
+                offset += 4;
+                int tmp_offset3 = rom->read_offset(offset); //text
+                offset += 4;
+
+                QJsonArray p;
+                p.append("trainerbattle_double " + QString("0x%1 0x%2 0x%3 0x%4 0x%5").arg(trainer,4,16,QChar('0')).arg(local_id,4,16,QChar('0')).arg(tmp_offset1,8,16,QChar('0')).arg(tmp_offset2,8,16,QChar('0')).arg(tmp_offset3,8,16,QChar('0')));
+                list.append(Factory().create_event_command(108,0,p));
+            }
+            else
+            {
+                qDebug() << "trainerbattle fail at map " << map_id;
+            }
 
         }
 
@@ -354,6 +626,96 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("checkattack " + QString("0x%1").arg(v1,4,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+
+
+        else if (byte == 0x91) //paymoney
+        {
+            int v1 = rom->read32bit(offset);
+            offset += 4;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+
+            QJsonArray p;
+            p.append("paymoney " + QString("0x%1 0x%2").arg(v1,8,16,QChar('0')).arg(v2,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x92) //checkmoney
+        {
+            int v1 = rom->read32bit(offset);
+            offset += 4;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+
+            QJsonArray p;
+            p.append("checkmoney " + QString("0x%1 0x%2").arg(v1,8,16,QChar('0')).arg(v2,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x93) //showmoney
+        {
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+            int v3 = rom->read8bit(offset);
+            offset += 1;
+
+            QJsonArray p;
+            p.append("showmoney " + QString("0x%1 0x%2 0x%3").arg(v1,2,16,QChar('0')).arg(v2,2,16,QChar('0')).arg(v3,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x95) //updatemoney
+        {
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+            int v3 = rom->read8bit(offset);
+            offset += 1;
+
+            QJsonArray p;
+            p.append("updatemoney " + QString("0x%1 0x%2 0x%3").arg(v1,2,16,QChar('0')).arg(v2,2,16,QChar('0')).arg(v3,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x97) //fadescreen
+        {
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+
+            QJsonArray p;
+            p.append("fadescreen " + QString("0x%1").arg(v1,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
+        else if (byte == 0xC0) //showcoins
+        {
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+
+            QJsonArray p;
+            p.append("showcoins " + QString("0x%1 0x%2").arg(v1,2,16,QChar('0')).arg(v2,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0xB3) //checkcoins
+        {
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+
+            QJsonArray p;
+            p.append("checkcoins " + QString("0x%1").arg(v1,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0xB4) //givecoins
+        {
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+
+            QJsonArray p;
+            p.append("givecoins " + QString("0x%1").arg(v1,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
 
         else if (byte == 0x9C) //doanimation
         {
@@ -395,6 +757,15 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("playsong " + QString("0x%1 0x%2").arg(v1,4,16,QChar('0')).arg(v2,2,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+        else if (byte == 0x34) //playsong2
+        {
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+
+            QJsonArray p;
+            p.append("playsong2 " + QString("0x%1").arg(v1,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
         else if (byte == 0xA1) //cry
         {
             int v1 = rom->read16bit(offset);
@@ -406,6 +777,38 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("cry " + QString("0x%1 0x%2").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+
+        else if (byte == 0xA2) //setmaptile
+        {
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+            int v2 = rom->read16bit(offset);
+            offset += 2;
+            int v3 = rom->read16bit(offset);
+            offset += 2;
+            int v4 = rom->read16bit(offset);
+            offset += 2;
+
+            QJsonArray p;
+            p.append("setmaptile " + QString("0x%1 0x%2 0x%3 0x%4").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')).arg(v3,4,16,QChar('0')).arg(v4,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0xA4) //setweather
+        {
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+
+            QJsonArray p;
+            p.append("setweather " + QString("0x%1").arg(v1,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0xA5) //doweather
+        {
+            QJsonArray p;
+            p.append("setweather");
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
         else if (byte == 0xC5) //waitcry
         {
             QJsonArray p;
@@ -464,6 +867,29 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("hidesprite " + QString("0x%1").arg(v1,4,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+        else if (byte == 0x55) //showsprite
+        {
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+
+            QJsonArray p;
+            p.append("showsprite " + QString("0x%1").arg(v1,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x63) //movesprite2
+        {
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+            int v2 = rom->read16bit(offset);
+            offset += 2;
+            int v3 = rom->read16bit(offset);
+            offset += 2;
+
+            QJsonArray p;
+            p.append("movesprite2 " + QString("0x%1 0x%2 0x%3").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')).arg(v3,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
         else if (byte == 0x2A) //clearflag
         {
             int v1 = rom->read16bit(offset);
@@ -483,16 +909,70 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
             p.append("waitstate");
             list.append(Factory().create_event_command(108,0,p));
         }
+        else if (byte == 0xA0) //checkgender
+        {
+            QJsonArray p;
+            p.append("checkgender");
+            list.append(Factory().create_event_command(108,0,p));
+        }
         else if (byte == 0x35) //fadedefault
         {
             QJsonArray p;
             p.append("fadedefault");
             list.append(Factory().create_event_command(108,0,p));
         }
+        else if (byte == 0x37) //fadeout
+        {
+            QJsonArray p;
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+
+            p.append("fadeout "  + QString("0x%1").arg(v1,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x39) //warp
+        {
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+            int v3 = rom->read8bit(offset);
+            offset += 1;
+            int v4 = rom->read16bit(offset);
+            offset += 2;
+            int v5 = rom->read16bit(offset);
+            offset += 2;
+
+            QJsonArray p;
+            p.append("warp " + QString("0x%1 0x%2 0x%3 0x%4 0x%5").arg(v1,2,16,QChar('0')).arg(v2,2,16,QChar('0')).arg(v3,2,16,QChar('0')).arg(v4,4,16,QChar('0')).arg(v5,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
+
         else if (byte == 0x6C) //release
         {
             QJsonArray p;
             p.append("release");
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x6D) //waitkeypress
+        {
+            QJsonArray p;
+            p.append("waitkeypress");
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x6F) //showmultichoice
+        {
+            QJsonArray p;
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+            int v3 = rom->read8bit(offset);
+            offset += 1;
+            int v4 = rom->read8bit(offset);
+            offset += 1;
+            p.append("showmultichoice " + QString("0x%1 0x%2 0x%3 0x%4").arg(v1,2,16,QChar('0')).arg(v2,2,16,QChar('0')).arg(v3,2,16,QChar('0')).arg(v4,2,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
         else if (byte == 0x6B) //releaseall
@@ -517,9 +997,15 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list()
         else
         {
             QJsonArray p;
-
-            p.append("unexpected end with byte " + QString("0x%1").arg(byte,2,16,QChar('0')));
-            qDebug() << p << QString::number(start_offset,16);
+            if (start_offset == -1)
+            {
+                p.append("empty script offset given");
+            }
+            else
+            {
+                p.append("unexpected end with byte " + QString("0x%1").arg(byte,2,16,QChar('0')));
+                qDebug() << p << QString::number(start_offset,16) << "map id: " << map_id;
+            }
             list.append(Factory().create_event_command(108,0,p));
             break;
         }

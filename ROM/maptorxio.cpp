@@ -161,7 +161,7 @@ void MapToRXIO::write_map(int id, QJsonObject map)
             QJsonArray p;
             p.append(QString("Signpost Script Offset: %1").arg(signposts.at(i).toObject().value("script_offset").toInt(),0,16));
             QJsonObject comment_event = Factory().create_event_command(108,0,p);
-            list = ScriptExtractor(rom, signposts.at(i).toObject().value("script_offset").toInt()).convert_script_to_rpgmaker_event_list();
+            list = ScriptExtractor(rom, signposts.at(i).toObject().value("script_offset").toInt()).convert_script_to_rpgmaker_event_list(id);
             list.insert(0,comment_event); //first line comment
 
         }
@@ -182,6 +182,34 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         events.insert(QString::number(event_id), event);
     }
 
+    QJsonArray script_events = map.value("script_events").toArray();
+    for (int i = 0; i < script_events.count(); i++)
+    {
+        while (events.contains(QString::number(event_id)))
+            event_id++;
+
+        QJsonObject event = Factory().create_event(event_id, script_events.at(i).toObject().value("x").toInt(), script_events.at(i).toObject().value("y").toInt());
+
+        QJsonArray pages = event.value("@pages").toArray();
+        QJsonObject first_page = pages.at(0).toObject();
+        QJsonArray list = first_page.value("@list").toArray();
+
+
+        QJsonArray p;
+        p.append(QString("Script Event Offset: %1").arg(script_events.at(i).toObject().value("script_offset").toInt(),0,16));
+        QJsonObject comment_event = Factory().create_event_command(108,0,p);
+        list = ScriptExtractor(rom, script_events.at(i).toObject().value("script_offset").toInt()).convert_script_to_rpgmaker_event_list(id);
+        list.insert(0,comment_event); //first line comment
+
+        first_page.insert("@list", list);
+        pages.removeAt(0);
+        pages.insert(0,first_page);
+        event.insert("@pages", pages);
+        events.insert(QString::number(event_id), event);
+    }
+
+
+
 
     QJsonArray persons = map.value("person_events").toArray();
     for (int i = 0; i < persons.count(); i++)
@@ -197,7 +225,7 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         QJsonObject graphic = Factory().create_page_graphic(QString("char_%1").arg(persons.at(i).toObject().value("pic_no").toInt(),3,10,QChar('0')),0,0,0,255,0,0);
         first_page.insert("@graphic", graphic);
 
-        QJsonArray list = ScriptExtractor(rom, persons.at(i).toObject().value("script_offset").toInt()).convert_script_to_rpgmaker_event_list();
+        QJsonArray list = ScriptExtractor(rom, persons.at(i).toObject().value("script_offset").toInt()).convert_script_to_rpgmaker_event_list(id);
 
 
         QJsonArray p;

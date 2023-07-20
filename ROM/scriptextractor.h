@@ -12,7 +12,7 @@ public:
     ScriptExtractor(GBARom *rom, int offset);
 
     QJsonObject get_messages_from_msgbox();
-    QJsonArray convert_script_to_rpgmaker_event_list();
+    QJsonArray convert_script_to_rpgmaker_event_list(int map_id);
 
 private:
     GBARom *rom;
