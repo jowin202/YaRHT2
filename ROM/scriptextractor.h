@@ -9,14 +9,12 @@ class GBARom;
 class ScriptExtractor
 {
 public:
-    ScriptExtractor(GBARom *rom, int offset);
+    ScriptExtractor();
 
-    QJsonObject get_messages_from_msgbox();
-    QJsonArray convert_script_to_rpgmaker_event_list(int map_id);
+    QJsonArray convert_script_to_rpgmaker_event_list(GBARom *rom, int offset, int map_id);
 
+    QList<int> goto_addresses;
 private:
-    GBARom *rom;
-    int offset;
 };
 
 #endif // SCRIPTEXTRACTOR_H
