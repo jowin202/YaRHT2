@@ -63,6 +63,11 @@ void MapScanner::on_button_next_clicked()
             offset2 = OffsetFinder().find_map_name_offset_RU_SA(rom);
         this->ui->spin_map_names_offset->setValue(offset2);
 
+        //person events
+        this->ui->spin_event_pic_offset->setValue(OffsetFinder().find_event_pic_offset(rom));
+        this->ui->spin_event_pic_palette_offset->setValue(OffsetFinder().find_event_palettes_offset(rom));
+
+
         /*
         int offset3 = OffsetFinder().find_map_encounter_offset_FR_LG(rom);
         if (offset3 <= 0)
@@ -85,6 +90,7 @@ void MapScanner::on_button_next_clicked()
         if (dir.exists())
             dir.removeRecursively(); //TODO delete this ... just for debugging
         dir.mkpath(output_dir + "Graphics/Tilesets");
+        dir.mkpath(output_dir + "Graphics/Characters");
 
         MapExporter exporter(output_dir + "Graphics/Tilesets");
         map_data = exporter.export_maps(rom, this->ui->spin_map_bank_header_offset->value());
@@ -107,6 +113,13 @@ void MapScanner::on_button_next_clicked()
         this->create_project_files();
         MapToRXIO rpgmaker_converter(rom, output_dir + "Data", map_data, tileset_pos_information, map_names);
         rpgmaker_converter.write_data_to_rxio_files();
+    }
+    else if (this->ui->stackedWidget->currentIndex() == 4)
+    {
+        //TODO: make this better
+        MapExporter exporter(output_dir + "Graphics/Characters");
+        exporter.export_map_person_sprites(rom, this->ui->spin_event_pic_offset->value(), this->ui->spin_event_pic_palette_offset->value());
+        this->ui->stackedWidget->setCurrentIndex(5);
     }
 }
 

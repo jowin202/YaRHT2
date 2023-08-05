@@ -28,6 +28,7 @@ private slots:
     void on_spin_map_names_offset_valueChanged(int arg1);
     void on_spin_map_bank_header_offset_valueChanged(int arg1);
 
+
 private:
     Ui::MapScanner *ui;
     GBARom *rom;

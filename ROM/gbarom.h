@@ -22,6 +22,7 @@ public:
     QString readText_until_FF(int pos, int *expected_length);
 
     QByteArray decompress(int offset);
+    QByteArray read_bytes(int offset, int size);
 
     QByteArray rom_data;
     bool valid = false;

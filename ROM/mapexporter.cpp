@@ -1,13 +1,17 @@
 #include "mapexporter.h"
 
+#include "ROM/gbapalette.h"
 #include "ROM/gbarom.h"
 #include "ROM/tilesetexporter.h"
+
+#include "ROM/gbaimage.h"
 
 MapExporter::MapExporter(QString path)
 {
     if (!path.endsWith(QDir::separator()))
         path += QDir::separator();
     this->tileset_exporter = new TilesetExporter(path);
+    this->path = path;
 }
 
 MapExporter::~MapExporter()
@@ -266,6 +270,73 @@ QJsonObject MapExporter::export_map(GBARom *rom, int offset)
     result.insert("map_connections", connections);
 
     return result;
+}
+
+void MapExporter::export_map_person_sprites(GBARom *rom, int sprite_offset, int palette_offset)
+{
+    QMap<int, int> pal_map;
+
+    while(true)
+    {
+        int current_pal_offset = rom->read_offset(palette_offset);
+        if (current_pal_offset < 0) break;
+        palette_offset += 4;
+        int pal_tag = rom->read16bit(palette_offset);
+        palette_offset += 2;
+
+        if (rom->read16bit(palette_offset) != 0) break;
+        palette_offset += 2;
+
+        pal_map.insert(pal_tag, current_pal_offset);
+    }
+
+
+
+    for (int i = 0; i < 150; i++)
+    {
+        int current_offset = rom->read_offset(sprite_offset);
+        sprite_offset += 4;
+        if (current_offset < 0)
+            break;
+
+        current_offset += 2;
+        int palette_tag = rom->read16bit(current_offset);
+        current_offset += 2;
+        current_offset += 2;
+
+
+        int size = rom->read16bit(current_offset);
+        current_offset += 2;
+        int width = rom->read16bit(current_offset);
+        current_offset += 2;
+        int height = rom->read16bit(current_offset);
+        current_offset += 2;
+
+        current_offset += 16;
+
+        qDebug() << i << width << height << size;
+        //Q_ASSERT(height*width*2 == size); //1 byte == 2 pixels
+        int img_obj_offset = rom->read_offset(current_offset);
+        if (img_obj_offset < 0)
+            break;
+
+        int img_offset = rom->read_offset(img_obj_offset);
+        int size_again = rom->read16bit(img_obj_offset+4);
+
+        //Q_ASSERT(size == size_again);
+
+        if (pal_map.contains(palette_tag))
+        {
+            GBAPalette pal = GBAPalette(rom, pal_map.value(palette_tag), false);
+            GBAImage gba_img(rom, &pal, img_offset, false);
+            QImage img = gba_img.toImage(width,height);
+            img.save(this->path + QString("char%1.png").arg(i,3,10,QChar('0')));
+            qDebug() << this->path + QString("char%1.png").arg(i,3,10,QChar('0'));
+        }
+
+
+
+    }
 }
 
 

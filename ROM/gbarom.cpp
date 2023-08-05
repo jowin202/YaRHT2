@@ -181,3 +181,8 @@ QByteArray GBARom::decompress(int offset)
         }
     }
 }
+
+QByteArray GBARom::read_bytes(int offset, int size)
+{
+    return this->rom_data.mid(offset, size);
+}

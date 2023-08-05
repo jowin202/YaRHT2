@@ -2,12 +2,14 @@
 #include "gbarom.h"
 #include "gbapalette.h"
 
-GBAImage::GBAImage(GBARom *rom, GBAPalette *palette, int offset)
+GBAImage::GBAImage(GBARom *rom, GBAPalette *palette, int offset, bool compressed)
 {
     this->rom = rom;
     this->offset = offset;
     this->pal = palette;
-    this->image_data = rom->decompress(offset);
+
+    this->compressed = compressed;
+    this->image_offset = offset;
 }
 
 
@@ -15,6 +17,18 @@ QImage GBAImage::toImage(int w, int h)
 {
     //TODO: w,h
     QImage img(w,h, QImage::Format_ARGB32);
+
+    if (compressed)
+    {
+        this->image_data = rom->decompress(offset);
+    }
+    else // not compressed
+    {
+        this->image_data = rom->read_bytes(offset,65536);
+    }
+
+
+
 
     int c = 0;
 
@@ -35,8 +49,9 @@ QImage GBAImage::toImage(int w, int h)
                     c++;
                 }
             }
-
         }
     }
+
+
     return img;
 }

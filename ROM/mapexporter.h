@@ -24,9 +24,14 @@ public:
     QJsonObject export_map(GBARom *rom, int offset);
 
 
+    void export_map_person_sprites(GBARom *rom, int sprite_offset, int palette_offset);
+
+
+
 
 
     TilesetExporter *tileset_exporter;
+    QString path;
 };
 
 #endif // MAPEXPORTER_H
