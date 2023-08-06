@@ -222,7 +222,15 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         QJsonArray pages = event.value("@pages").toArray();
         QJsonObject first_page = pages.at(0).toObject();
 
-        QJsonObject graphic = Factory().create_page_graphic(QString("char_%1").arg(persons.at(i).toObject().value("pic_no").toInt(),3,10,QChar('0')),0,0,0,255,0,0);
+        int movement_type = persons.at(i).toObject().value("movement_type").toInt();
+        int direction = 2; //look down
+        if (movement_type == 0x09)
+            direction = 4; //look left
+        else if (movement_type == 0x0A)
+            direction = 6; //look right
+        else if (movement_type == 0x07)
+            direction = 8; //look up
+        QJsonObject graphic = Factory().create_page_graphic(QString("char%1").arg(persons.at(i).toObject().value("pic_no").toInt(),3,10,QChar('0')),0,0,direction,255,0,0);
         first_page.insert("@graphic", graphic);
 
         QJsonArray list = ScriptExtractor().convert_script_to_rpgmaker_event_list(rom, persons.at(i).toObject().value("script_offset").toInt(),id);

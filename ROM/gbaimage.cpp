@@ -17,6 +17,7 @@ QImage GBAImage::toImage(int w, int h)
 {
     //TODO: w,h
     QImage img(w,h, QImage::Format_ARGB32);
+    img.fill(Qt::transparent);
 
     if (compressed)
     {
@@ -24,17 +25,19 @@ QImage GBAImage::toImage(int w, int h)
     }
     else // not compressed
     {
-        this->image_data = rom->read_bytes(offset,65536);
+        this->image_data = rom->read_bytes(offset,65536*100);
     }
 
 
+    int by_max = h>>3;
+    int bx_max = w>>3;
 
 
     int c = 0;
 
-    for (int by = 0; by < 8; by++)
+    for (int by = 0; by < by_max; by++)
     {
-        for (int bx = 0; bx < 8; bx++)
+        for (int bx = 0; bx < bx_max; bx++)
         {
 
             for (int y = 0; y < 8; y++)
