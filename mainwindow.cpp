@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 
+#include "GUI/trainerscanner.h"
 #include "GUI/pokemonscanner.h"
 #include "GUI/mapscanner.h"
 #include "ROM/gbarom.h"
@@ -48,5 +49,13 @@ void MainWindow::on_button_pokemon_clicked()
     this->rom = new GBARom(this->ui->line_path->text());
     PokemonScanner *pkmnscanner = new PokemonScanner(this->rom, this->ui->line_output->text());
     pkmnscanner->show();
+}
+
+
+void MainWindow::on_button_trainers_clicked()
+{
+    this->rom = new GBARom(this->ui->line_path->text());
+    TrainerScanner *trainerscanner = new TrainerScanner(this->rom, this->ui->line_output->text());
+    trainerscanner->show();
 }
 

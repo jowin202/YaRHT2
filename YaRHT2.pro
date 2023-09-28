@@ -12,6 +12,7 @@ SOURCES += \
     GUI/hexspin.cpp \
     GUI/mapscanner.cpp \
     GUI/pokemonscanner.cpp \
+    GUI/trainerscanner.cpp \
     ROM/gbaimage.cpp \
     ROM/gbapalette.cpp \
     ROM/gbarom.cpp \
@@ -21,6 +22,7 @@ SOURCES += \
     ROM/pokemonexporter.cpp \
     ROM/scriptextractor.cpp \
     ROM/tilesetexporter.cpp \
+    ROM/trainerexporter.cpp \
     RXIO2/autotileset.cpp \
     RXIO2/factory.cpp \
     RXIO2/fileopener.cpp \
@@ -34,6 +36,7 @@ HEADERS += \
     GUI/hexspin.h \
     GUI/mapscanner.h \
     GUI/pokemonscanner.h \
+    GUI/trainerscanner.h \
     ROM/gbaimage.h \
     ROM/gbapalette.h \
     ROM/gbarom.h \
@@ -43,6 +46,7 @@ HEADERS += \
     ROM/pokemonexporter.h \
     ROM/scriptextractor.h \
     ROM/tilesetexporter.h \
+    ROM/trainerexporter.h \
     RXIO2/autotileset.h \
     RXIO2/factory.h \
     RXIO2/fileopener.h \
@@ -54,6 +58,7 @@ HEADERS += \
 FORMS += \
     GUI/mapscanner.ui \
     GUI/pokemonscanner.ui \
+    GUI/trainerscanner.ui \
     mainwindow.ui
 
 # Default rules for deployment.

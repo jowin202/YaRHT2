@@ -30,6 +30,8 @@ private slots:
 
     void on_button_pokemon_clicked();
 
+    void on_button_trainers_clicked();
+
 private:
     Ui::MainWindow *ui;
     GBARom *rom;

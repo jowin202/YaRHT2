@@ -225,3 +225,13 @@ int OffsetFinder::find_pokemon_shiny_palette_offset(GBARom *rom)
 {
     return rom->read_offset(0x134);
 }
+
+int OffsetFinder::find_trainer_front_pic_offset(GBARom *rom)
+{
+    return rom->read_offset(0x3473C);
+}
+
+int OffsetFinder::find_trainer_front_pic_palette_offset(GBARom *rom)
+{
+    return rom->read_offset(0x3474C);
+}

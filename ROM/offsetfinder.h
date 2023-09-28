@@ -30,6 +30,10 @@ public:
     int find_pokemon_palette_offset(GBARom *rom);
     int find_pokemon_shiny_palette_offset(GBARom *rom);
 
+
+
+    int find_trainer_front_pic_offset(GBARom *rom);
+    int find_trainer_front_pic_palette_offset(GBARom *rom);
 };
 
 #endif // OFFSETFINDER_H
