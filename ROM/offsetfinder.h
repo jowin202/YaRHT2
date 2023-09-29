@@ -16,7 +16,9 @@ public:
     int find_map_name_offset_EM(GBARom *rom);
     int find_map_name_offset_RU_SA(GBARom *rom);
 
-    int find_event_pic_offset(GBARom *rom);
+    int find_event_pic_offset_FR_LG(GBARom *rom);
+    int find_event_pic_offset_EM(GBARom *rom);
+    int find_event_pic_offset_RU_SA(GBARom *rom);
     int find_event_palettes_offset(GBARom *rom);
 
     int find_map_encounter_offset_FR_LG(GBARom *rom);

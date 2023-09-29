@@ -85,30 +85,19 @@ int OffsetFinder::find_map_name_offset_RU_SA(GBARom *rom)
     return -1;
 }
 
-int OffsetFinder::find_event_pic_offset(GBARom *rom)
-{ //
-    for (int i = 0; i < rom->rom_data.length()-32; i++)
-    {
-        if (rom->rom_data.at(i) == 0x10
-                && rom->rom_data.at(i+1) == 0x21
-                && rom->rom_data.at(i+2) == 0x03
-                && rom->rom_data.at(i+3) == 0x48
-                && rom->rom_data.at(i+4) == ((char)0x89) //minus
-                && rom->rom_data.at(i+5) == 0x00
-                && rom->rom_data.at(i+6) == 0x09
-                && rom->rom_data.at(i+7) == 0x18
-                && rom->rom_data.at(i+8) == 0x08
-                && rom->rom_data.at(i+9) == 0x68
-                && rom->rom_data.at(i+10) == 0x02
-                && rom->rom_data.at(i+11) == ((char)0xBC)//minus
-                )
-        {
-            int offset = rom->read_offset(i+16);
-            if (offset >= 0)
-                return offset;
-        }
-    }
-    return -1;
+int OffsetFinder::find_event_pic_offset_FR_LG(GBARom *rom)
+{
+    return rom->read_offset(0x5F2F4);
+}
+
+int OffsetFinder::find_event_pic_offset_EM(GBARom *rom)
+{
+    return rom->read_offset(0x8E6D8);
+}
+
+int OffsetFinder::find_event_pic_offset_RU_SA(GBARom *rom)
+{
+    return rom->read_offset(0x5BC3C);
 }
 
 int OffsetFinder::find_event_palettes_offset(GBARom *rom)

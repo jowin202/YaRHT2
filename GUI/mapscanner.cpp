@@ -64,7 +64,12 @@ void MapScanner::on_button_next_clicked()
         this->ui->spin_map_names_offset->setValue(offset2);
 
         //person events
-        this->ui->spin_event_pic_offset->setValue(OffsetFinder().find_event_pic_offset(rom));
+        int person_event_pic_offset = OffsetFinder().find_event_pic_offset_FR_LG(rom);
+        if (person_event_pic_offset <= 0)
+            person_event_pic_offset = OffsetFinder().find_event_pic_offset_EM(rom);
+        if (person_event_pic_offset <= 0)
+            person_event_pic_offset = OffsetFinder().find_event_pic_offset_RU_SA(rom);
+        this->ui->spin_event_pic_offset->setValue(person_event_pic_offset);
         this->ui->spin_event_pic_palette_offset->setValue(OffsetFinder().find_event_palettes_offset(rom));
 
 
