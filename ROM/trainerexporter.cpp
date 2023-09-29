@@ -34,3 +34,23 @@ void TrainerExporter::export_trainer_front_sprites(int pic_offset, int pal_offse
         //qDebug() << QString::number(current_pic_offset,16) << QString::number(current_pal_offset,16);
     }
 }
+
+QJsonArray TrainerExporter::find_trainer_class_names(int offset)
+{
+    QJsonArray result;
+    if (offset <= 0) return result;
+
+
+    int start_offset = offset;
+    while (this->rom->read8bit(start_offset) == 0xFF)
+        start_offset++;
+
+    for (int i = 0; i < 412; i++) //TODO
+    {
+        int expected_length;
+        QString name = this->rom->readText_until_FF(start_offset + 13*i, &expected_length);
+        if (name.trimmed().length() <= 2) break;
+        result.append(name.trimmed());
+    }
+    return result;
+}

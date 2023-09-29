@@ -32,8 +32,21 @@ public:
 
 
 
-    int find_trainer_front_pic_offset(GBARom *rom);
-    int find_trainer_front_pic_palette_offset(GBARom *rom);
+
+
+
+    int find_trainer_front_pic_offset_FR_LG(GBARom *rom);
+    int find_trainer_front_pic_palette_offset_FR_LG(GBARom *rom);
+    int find_trainer_front_pic_offset_EM(GBARom *rom);
+    int find_trainer_front_pic_palette_offset_EM(GBARom *rom);
+    int find_trainer_front_pic_offset_RU_SA(GBARom *rom);
+    int find_trainer_front_pic_palette_offset_RU_SA(GBARom *rom);
+
+    int find_trainer_class_names_FR_LG(GBARom *rom);
+    int find_trainer_class_names_EM(GBARom *rom);
+    int find_trainer_class_names_RU_SA(GBARom *rom);
+
+
 };
 
 #endif // OFFSETFINDER_H

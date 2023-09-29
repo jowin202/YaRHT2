@@ -226,12 +226,47 @@ int OffsetFinder::find_pokemon_shiny_palette_offset(GBARom *rom)
     return rom->read_offset(0x134);
 }
 
-int OffsetFinder::find_trainer_front_pic_offset(GBARom *rom)
+int OffsetFinder::find_trainer_front_pic_offset_FR_LG(GBARom *rom)
 {
     return rom->read_offset(0x3473C);
 }
 
-int OffsetFinder::find_trainer_front_pic_palette_offset(GBARom *rom)
+int OffsetFinder::find_trainer_front_pic_palette_offset_FR_LG(GBARom *rom)
 {
     return rom->read_offset(0x3474C);
+}
+
+int OffsetFinder::find_trainer_front_pic_offset_EM(GBARom *rom)
+{
+    return rom->read_offset(0x5DF78);
+}
+
+int OffsetFinder::find_trainer_front_pic_palette_offset_EM(GBARom *rom)
+{
+    return rom->read_offset(0x5b784);
+}
+
+int OffsetFinder::find_trainer_front_pic_offset_RU_SA(GBARom *rom)
+{
+    return rom->read_offset(0x31ADC);
+}
+
+int OffsetFinder::find_trainer_front_pic_palette_offset_RU_SA(GBARom *rom)
+{
+    return rom->read_offset(0x31Af0);
+}
+
+int OffsetFinder::find_trainer_class_names_FR_LG(GBARom *rom)
+{
+    return rom->read_offset(0xD80A0);
+}
+
+int OffsetFinder::find_trainer_class_names_EM(GBARom *rom)
+{
+    return rom->read_offset(0x183B4);
+}
+
+int OffsetFinder::find_trainer_class_names_RU_SA(GBARom *rom)
+{
+    return rom->read_offset(0xF7088);
 }
