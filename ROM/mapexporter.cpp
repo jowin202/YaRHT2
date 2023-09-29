@@ -292,7 +292,7 @@ void MapExporter::export_map_person_sprites(GBARom *rom, int sprite_offset, int 
 
 
 
-    for (int i = 0; i < 150; i++)
+    for (int i = 0; i < 400; i++) //should break before reached
     {
         int current_offset = rom->read_offset(sprite_offset);
         sprite_offset += 4;
@@ -305,7 +305,7 @@ void MapExporter::export_map_person_sprites(GBARom *rom, int sprite_offset, int 
         current_offset += 2;
 
 
-        int size = rom->read16bit(current_offset);
+        //int size = rom->read16bit(current_offset);
         current_offset += 2;
         int width = rom->read16bit(current_offset);
         current_offset += 2;
@@ -329,187 +329,42 @@ void MapExporter::export_map_person_sprites(GBARom *rom, int sprite_offset, int 
         {
             GBAPalette pal = GBAPalette(rom, pal_map.value(palette_tag), false);
             GBAImage gba_img(rom, &pal, img_offset, false);
-            QImage img = gba_img.toImage(4*width,4*height);
+            //QImage img = gba_img.toImage(4*width,4*height);
 
-            if (height == 16 && width == 16)
-            {
-                QImage img = gba_img.toImage(4*width,4*height);
+            QImage img = gba_img.toImage(width,15*height);
 
-                QImage final_img(64,64, QImage::Format_ARGB32_Premultiplied);
-                final_img.fill(Qt::transparent);
-                QPainter painter;
-                painter.begin(&final_img);
+            QImage final_img(4*width,4*height, QImage::Format_ARGB32_Premultiplied);
+            final_img.fill(Qt::transparent);
+            QPainter painter;
+            painter.begin(&final_img);
 
-                //row1
-                painter.drawImage(0,0,img.copy(0,0,16,8));
-                painter.drawImage(0,8,img.copy(16,0,16,8));
+            //row1
+            painter.drawImage(0*width,0*height,img.copy(0,0*height,width,height));
+            painter.drawImage(1*width,0*height,img.copy(0,3*height,width,height));
+            painter.drawImage(2*width,0*height,img.copy(0,0*height,width,height));
+            painter.drawImage(3*width,0*height,img.copy(0,4*height,width,height));
 
-                painter.drawImage(16,0,img.copy(32,8,16,8));
-                painter.drawImage(16,8,img.copy(48,8,16,8));
+            //row2
+            painter.drawImage(0*width,1*height,img.copy(0,2*height,width,height));
+            painter.drawImage(1*width,1*height,img.copy(0,7*height,width,height));
+            painter.drawImage(2*width,1*height,img.copy(0,2*height,width,height));
+            painter.drawImage(3*width,1*height,img.copy(0,8*height,width,height));
 
-                painter.drawImage(32,0,img.copy(0,0,16,8));
-                painter.drawImage(32,8,img.copy(16,0,16,8));
+            //row3
+            painter.drawImage(0*width,2*height,img.copy(0,2*height,width,height).mirrored(true, false));
+            painter.drawImage(1*width,2*height,img.copy(0,7*height,width,height).mirrored(true, false));
+            painter.drawImage(2*width,2*height,img.copy(0,2*height,width,height).mirrored(true, false));
+            painter.drawImage(3*width,2*height,img.copy(0,8*height,width,height).mirrored(true, false));
 
-                painter.drawImage(48,0,img.copy(0,16,16,8));
-                painter.drawImage(48,8,img.copy(16,16,16,8));
+            //row4
+            painter.drawImage(0*width,3*height,img.copy(0,1*height,width,height));
+            painter.drawImage(1*width,3*height,img.copy(0,5*height,width,height));
+            painter.drawImage(2*width,3*height,img.copy(0,1*height,width,height));
+            painter.drawImage(3*width,3*height,img.copy(0,6*height,width,height));
 
-
-                //row2
-                painter.drawImage(0,16,img.copy(0,8,16,8));
-                painter.drawImage(0,24,img.copy(16,8,16,8));
-
-                painter.drawImage(16,16,img.copy(32,24,16,8));
-                painter.drawImage(16,24,img.copy(48,24,16,8));
-
-                painter.drawImage(32,16,img.copy(0,8,16,8));
-                painter.drawImage(32,24,img.copy(16,8,16,8));
-
-                painter.drawImage(48,16,img.copy(0,32,16,8));
-                painter.drawImage(48,24,img.copy(16,32,16,8));
-
-
-                //row3
-                painter.drawImage(0,32,img.copy(0,8,16,8).mirrored(true, false));
-                painter.drawImage(0,40,img.copy(16,8,16,8).mirrored(true, false));
-
-                painter.drawImage(16,32,img.copy(0,32,16,8).mirrored(true, false));
-                painter.drawImage(16,40,img.copy(16,32,16,8).mirrored(true, false));
-
-                painter.drawImage(32,32,img.copy(0,8,16,8).mirrored(true, false));
-                painter.drawImage(32,40,img.copy(16,8,16,8).mirrored(true, false));
-
-                painter.drawImage(48,32,img.copy(32,24,16,8).mirrored(true, false));
-                painter.drawImage(48,40,img.copy(48,24,16,8).mirrored(true, false));
-
-
-
-                //row4
-                painter.drawImage(0,48,img.copy(32,0,16,8).mirrored(true, false));
-                painter.drawImage(0,56,img.copy(48,0,16,8).mirrored(true, false));
-
-                painter.drawImage(16,48,img.copy(0,24,16,8).mirrored(true, false));
-                painter.drawImage(16,56,img.copy(16,24,16,8).mirrored(true, false));
-
-                painter.drawImage(32,48,img.copy(32,0,16,8).mirrored(true, false));
-                painter.drawImage(32,56,img.copy(48,0,16,8).mirrored(true, false));
-
-                painter.drawImage(48,48,img.copy(32,16,16,8).mirrored(true, false));
-                painter.drawImage(48,56,img.copy(48,16,16,8).mirrored(true, false));
-
-                painter.end();
-                final_img.scaled(final_img.width()*2, final_img.height()*2).save(this->path + QString("char%1.png").arg(i,3,10,QChar('0')));
-            }
-            else if (height == 32 && width == 16)
-            {
-                QImage img = gba_img.toImage(4*width,4*height);
-
-                QImage final_img(64,128, QImage::Format_ARGB32_Premultiplied);
-                final_img.fill(Qt::transparent);
-                QPainter painter;
-                painter.begin(&final_img);
-
-
-                //row1
-                painter.drawImage(0,0,img.copy(0,0,16,8));
-                painter.drawImage(0,8,img.copy(16,0,16,8));
-                painter.drawImage(0,16,img.copy(32,0,16,8));
-                painter.drawImage(0,24,img.copy(48,0,16,8));
-
-                painter.drawImage(16,0,img.copy(0,24,16,8));
-                painter.drawImage(16,8,img.copy(16,24,16,8));
-                painter.drawImage(16,16,img.copy(32,24,16,8));
-                painter.drawImage(16,24,img.copy(48,24,16,8));
-
-                painter.drawImage(32,0,img.copy(0,0,16,8));
-                painter.drawImage(32,8,img.copy(16,0,16,8));
-                painter.drawImage(32,16,img.copy(32,0,16,8));
-                painter.drawImage(32,24,img.copy(48,0,16,8));
-
-                painter.drawImage(48,0,img.copy(0,32,16,8));
-                painter.drawImage(48,8,img.copy(16,32,16,8));
-                painter.drawImage(48,16,img.copy(32,32,16,8));
-                painter.drawImage(48,24,img.copy(48,32,16,8));
-
-
-
-                //row2
-                painter.drawImage(0,32,img.copy(0,16,16,8));
-                painter.drawImage(0,40,img.copy(16,16,16,8));
-                painter.drawImage(0,48,img.copy(32,16,16,8));
-                painter.drawImage(0,56,img.copy(48,16,16,8));
-
-                painter.drawImage(16,32,img.copy(0,56,16,8));
-                painter.drawImage(16,40,img.copy(16,56,16,8));
-                painter.drawImage(16,48,img.copy(32,56,16,8));
-                painter.drawImage(16,56,img.copy(48,56,16,8));
-
-                painter.drawImage(32,32,img.copy(0,16,16,8));
-                painter.drawImage(32,40,img.copy(16,16,16,8));
-                painter.drawImage(32,48,img.copy(32,16,16,8));
-                painter.drawImage(32,56,img.copy(48,16,16,8));
-
-                painter.drawImage(48,32,img.copy(0,64,16,8));
-                painter.drawImage(48,40,img.copy(16,64,16,8));
-                painter.drawImage(48,48,img.copy(32,64,16,8));
-                painter.drawImage(48,56,img.copy(48,64,16,8));
-
-
-                //row3
-                painter.drawImage(0,64,img.copy(0,16,16,8).mirrored(true,false));
-                painter.drawImage(0,72,img.copy(16,16,16,8).mirrored(true,false));
-                painter.drawImage(0,80,img.copy(32,16,16,8).mirrored(true,false));
-                painter.drawImage(0,88,img.copy(48,16,16,8).mirrored(true,false));
-
-                painter.drawImage(16,64,img.copy(0,64,16,8).mirrored(true,false));
-                painter.drawImage(16,72,img.copy(16,64,16,8).mirrored(true,false));
-                painter.drawImage(16,80,img.copy(32,64,16,8).mirrored(true,false));
-                painter.drawImage(16,88,img.copy(48,64,16,8).mirrored(true,false));
-
-                painter.drawImage(32,64,img.copy(0,16,16,8).mirrored(true,false));
-                painter.drawImage(32,72,img.copy(16,16,16,8).mirrored(true,false));
-                painter.drawImage(32,80,img.copy(32,16,16,8).mirrored(true,false));
-                painter.drawImage(32,88,img.copy(48,16,16,8).mirrored(true,false));
-
-                painter.drawImage(48,64,img.copy(0,56,16,8).mirrored(true,false));
-                painter.drawImage(48,72,img.copy(16,56,16,8).mirrored(true,false));
-                painter.drawImage(48,80,img.copy(32,56,16,8).mirrored(true,false));
-                painter.drawImage(48,88,img.copy(48,56,16,8).mirrored(true,false));
-
-
-                //row4
-                painter.drawImage(0,96,img.copy(0,8,16,8));
-                painter.drawImage(0,104,img.copy(16,8,16,8));
-                painter.drawImage(0,112,img.copy(32,8,16,8));
-                painter.drawImage(0,120,img.copy(48,8,16,8));
-
-                painter.drawImage(16,96,img.copy(0,40,16,8));
-                painter.drawImage(16,104,img.copy(16,40,16,8));
-                painter.drawImage(16,112,img.copy(32,40,16,8));
-                painter.drawImage(16,120,img.copy(48,40,16,8));
-
-                painter.drawImage(32,96,img.copy(0,8,16,8));
-                painter.drawImage(32,104,img.copy(16,8,16,8));
-                painter.drawImage(32,112,img.copy(32,8,16,8));
-                painter.drawImage(32,120,img.copy(48,8,16,8));
-
-                painter.drawImage(48,96,img.copy(0,48,16,8));
-                painter.drawImage(48,104,img.copy(16,48,16,8));
-                painter.drawImage(48,112,img.copy(32,48,16,8));
-                painter.drawImage(48,120,img.copy(48,48,16,8));
-
-
-                painter.end();
-                final_img.scaled(final_img.width()*2, final_img.height()*2).save(this->path + QString("char%1.png").arg(i,3,10,QChar('0')));
-            }
-            else
-            {
-                img.save(this->path + QString("char%1.png").arg(i,3,10,QChar('0')));
-            }
-            //qDebug() << this->path + QString("char%1.png").arg(i,3,10,QChar('0'));
+            painter.end();
+            final_img.scaled(final_img.width()*2, final_img.height()*2).save(this->path + QString("char%1.png").arg(i,3,10,QChar('0')));
         }
-
-
-
     }
 }
 
