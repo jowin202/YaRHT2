@@ -29,7 +29,7 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
             int flag1 = rom->read8bit(offset);
             offset += 1;
 
-            if (flag1 == 9) //empirical
+            if (flag1 == 9) //callstd param = 5 --> yes no
             {
                 int flag2 = rom->read8bit(offset++);
                 if (flag2 == 5)
@@ -39,7 +39,7 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
                     list.append(Factory().create_event_command(108,0,p));
                 }
             }
-            else if (flag1 == 0x1A)
+            else if (flag1 == 0x1A) //giveitem
             {
                 //giveitem2 is followed the text message (e.g. mount moon, fossils)
                 offset += 2; //skip 2 bytes
@@ -66,7 +66,7 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
             }
             else
             {
-                qDebug() << "TODO: msgbox plus some unknown flag" << flag1;
+                offset--; //if there is no flag, the command ends here
             }
 
 
@@ -578,6 +578,17 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
             list.append(Factory().create_event_command(108,0,p));
         }
 
+
+        else if (byte == 0x23) //callasm
+        {
+            int braille_offset = rom->read_offset(offset);
+            offset += 4;
+
+            QJsonArray p;
+            p.append("callasm " + QString("0x%1").arg(braille_offset,8,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
         else if (byte == 0x1a) //giveitem
         {
             offset += 2; //skip 2 bytes
@@ -1002,6 +1013,17 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
         }
 
 
+        else if (byte == 0x90) //givemoney
+        {
+            int v1 = rom->read32bit(offset);
+            offset += 4;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+
+            QJsonArray p;
+            p.append("givemoney " + QString("0x%1 0x%2").arg(v1,8,16,QChar('0')).arg(v2,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
         else if (byte == 0x91) //paymoney
         {
             int v1 = rom->read32bit(offset);
