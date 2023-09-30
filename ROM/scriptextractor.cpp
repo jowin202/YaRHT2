@@ -99,6 +99,15 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
             p.append("check trainerflag " + QString("0x%1").arg(v1,4,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+        else if (byte == 0x61) //clear trainerflag
+        {
+            QJsonArray p;
+            int v1 = rom->read16bit(offset);
+            offset += 2;
+
+            p.append("clear trainerflag " + QString("0x%1").arg(v1,4,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
 
         else if (byte == 0x64) //move offscreen
         {
@@ -415,6 +424,13 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
         {
             int braille_offset = rom->read_offset(offset);
             offset += 4;
+
+            //TODO test this
+            if (braille_offset < 0)
+            {
+                offset -= 2;
+                braille_offset = 0;
+            }
 
             QJsonArray p;
             p.append("braille2 " + QString("0x%1").arg(braille_offset,8,16,QChar('0')));
@@ -1598,6 +1614,16 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
         {
             QJsonArray p;
             p.append("waitkeypress");
+            list.append(Factory().create_event_command(108,0,p));
+        }
+        else if (byte == 0x6E) //yesnobox
+        {
+            QJsonArray p;
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+            int v2 = rom->read8bit(offset);
+            offset += 1;
+            p.append("yesnobox " + QString("0x%1 0x%2").arg(v1,2,16,QChar('0')).arg(v2,2,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
         else if (byte == 0x6F) //showmultichoice
