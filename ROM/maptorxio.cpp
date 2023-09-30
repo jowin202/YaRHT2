@@ -161,7 +161,7 @@ void MapToRXIO::write_map(int id, QJsonObject map)
             QJsonArray p;
             p.append(QString("Signpost Script Offset: %1").arg(signposts.at(i).toObject().value("script_offset").toInt(),0,16));
             QJsonObject comment_event = Factory().create_event_command(108,0,p);
-            list = ScriptExtractor().convert_script_to_rpgmaker_event_list(rom, signposts.at(i).toObject().value("script_offset").toInt(),id);
+            list = ScriptExtractor().convert_script_to_rpgmaker_event_list(rom, signposts.at(i).toObject().value("script_offset").toInt(),id,event_id);
             list.insert(0,comment_event); //first line comment
 
         }
@@ -198,7 +198,7 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         QJsonArray p;
         p.append(QString("Script Event Offset: %1").arg(script_events.at(i).toObject().value("script_offset").toInt(),0,16));
         QJsonObject comment_event = Factory().create_event_command(108,0,p);
-        list = ScriptExtractor().convert_script_to_rpgmaker_event_list(rom, script_events.at(i).toObject().value("script_offset").toInt(),id);
+        list = ScriptExtractor().convert_script_to_rpgmaker_event_list(rom, script_events.at(i).toObject().value("script_offset").toInt(),id,event_id);
         list.insert(0,comment_event); //first line comment
 
         first_page.insert("@list", list);
@@ -233,7 +233,7 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         QJsonObject graphic = Factory().create_page_graphic(QString("char%1").arg(persons.at(i).toObject().value("pic_no").toInt(),3,10,QChar('0')),0,0,direction,255,0,0);
         first_page.insert("@graphic", graphic);
 
-        QJsonArray list = ScriptExtractor().convert_script_to_rpgmaker_event_list(rom, persons.at(i).toObject().value("script_offset").toInt(),id);
+        QJsonArray list = ScriptExtractor().convert_script_to_rpgmaker_event_list(rom, persons.at(i).toObject().value("script_offset").toInt(),id, event_id);
 
 
         QJsonArray p;
