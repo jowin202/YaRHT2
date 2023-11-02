@@ -38,7 +38,7 @@ void MainWindow::on_button_maps_clicked()
 
 void MainWindow::on_button_browse_clicked()
 {
-    QString path = QFileDialog::getOpenFileName(this, "Choose ROM", QDir::homePath());
+    QString path = QFileDialog::getOpenFileName(this, "Choose ROM", this->ui->line_path->text());
     if (path != "")
         this->ui->line_path->setText(path);
 }
