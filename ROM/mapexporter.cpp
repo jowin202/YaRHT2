@@ -89,8 +89,9 @@ QJsonObject MapExporter::export_map(GBARom *rom, int offset)
 
     int footer_offset = rom->read_offset(offset);
     int event_offset = rom->read_offset(offset+4);
-    //int script_offset = rom->read_offset(offset+8);
+    int script_offset = rom->read_offset(offset+8);
     int connection_offset = rom->read_offset(offset+12);
+    result.insert("map_script_offset", script_offset);
 
     int music_no = rom->read16bit(offset+16);
     int name_index = rom->read8bit(offset+20);

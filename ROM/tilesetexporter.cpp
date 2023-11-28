@@ -278,9 +278,10 @@ QImage TilesetExporter::generate_tileset_image(GBARom *rom, QJsonObject tileset,
     int tileset_tiles_b = (tileset.value("unknown_offset").toInt() - tileset.value("blocks_offset").toInt())/16;
 
     int tileset_tiles;
-    if ( tileset_tiles_a < 0 && tileset_tiles_b < 0 ) return QImage(); //invalid
-    else if ( tileset_tiles_a < 0 ) tileset_tiles = tileset_tiles_b;
-    else if ( tileset_tiles_b < 0 ) tileset_tiles = tileset_tiles_a;
+    if ( tileset_tiles_a < 0 && tileset_tiles_b > 0 ) tileset_tiles = tileset_tiles_b;
+    else if ( tileset_tiles_b < 0 && tileset_tiles_a > 0 ) tileset_tiles = tileset_tiles_a;
+    else if ( tileset_tiles_a < 0 && tileset_tiles_b < 0 )
+        tileset_tiles = 2048;
     else tileset_tiles = qMin(tileset_tiles_a,tileset_tiles_b);
 
     int tileset_rows = (tileset_tiles-1)/8+1;

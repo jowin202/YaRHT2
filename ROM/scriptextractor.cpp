@@ -68,8 +68,6 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
             {
                 offset--; //if there is no flag, the command ends here
             }
-
-
         }
 
         else if (byte == 0x31) //fanfare
@@ -206,6 +204,20 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
             p.append("copyvar " + QString("0x%1 0x%2").arg(v1,4,16,QChar('0')).arg(v2,4,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
         }
+
+        else if (byte == 0x1f) //comparefarbytetobyte
+        {
+            int byte_offset = rom->read_offset(offset);
+            offset += 4;
+            int v1 = rom->read8bit(offset);
+            offset += 1;
+
+            QJsonArray p;
+            p.append("comparefarbytetobyte " + QString("0x%1 %2").arg(byte_offset,8,16,QChar('0')).arg(v1,2,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
+
+
         else if (byte == 0x2F) //sound
         {
             QJsonArray p;
@@ -304,8 +316,9 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
                 elem.insert("@indent", elem.value("@indent").toInt()+1);
                 list.append(elem);
             }
-            if (sublist.count() > 1 && sublist.at(sublist.count()-2).toObject().value("@parameters").toArray().first().toString() == "end")
-                break;
+            //I dont know why this is here, but it causes a problem in clover, map 188, event 13
+            //if (sublist.count() > 1 && sublist.at(sublist.count()-2).toObject().value("@parameters").toArray().first().toString() == "end")
+                //break;
         }
         else if (byte == 0x2B) //checkflag
         {
@@ -517,9 +530,9 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
             if (goto_addresses.contains(jump_to_offset))
             {
                 QJsonArray p;
-                p.append("GOTO INFINITE LOOP -- stopping here");
+                p.append("Branch exists -- skipping");
                 list.append(Factory().create_event_command(108,0,p));
-                break;
+                //break;
             }
             else
             {
@@ -543,6 +556,14 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
 
             p.append("if " + QString("0x%1 call 0x%2").arg(v1,2,16,QChar('0')).arg(call_offset,8,16,QChar('0')));
             list.append(Factory().create_event_command(108,0,p));
+
+            QJsonArray sublist = this->convert_script_to_rpgmaker_event_list(rom, call_offset, map_id, event_id);
+            for (int i = 0; i < sublist.count(); i++)
+            {
+                QJsonObject elem = sublist.at(i).toObject();
+                elem.insert("@indent", elem.value("@indent").toInt()+1);
+                list.append(elem);
+            }
         }
 
         else if (byte == 0x09) //callstd
@@ -1163,6 +1184,15 @@ QJsonArray ScriptExtractor::convert_script_to_rpgmaker_event_list(GBARom *rom, i
             list.append(Factory().create_event_command(108,0,p));
         }
 
+        else if (byte == 0x9B) //preparemsg2
+        {
+            int msg_offset = rom->read_offset(offset);
+            offset += 4;
+
+            QJsonArray p;
+            p.append("preparemsg2 " + QString("0x%1").arg(msg_offset,8,16,QChar('0')));
+            list.append(Factory().create_event_command(108,0,p));
+        }
 
         else if (byte == 0x9C) //doanimation
         {

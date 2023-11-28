@@ -30,7 +30,7 @@
       <item row="0" column="1">
        <widget class="QLineEdit" name="line_path">
         <property name="text">
-         <string>/home/johannes/ROM_Hacks/firered.gba</string>
+         <string>/home/johannes/ROMs/clover.gba</string>
         </property>
        </widget>
       </item>
