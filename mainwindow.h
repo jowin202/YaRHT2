@@ -5,6 +5,9 @@
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QMimeData>
+#include <QSharedPointer>
+
+#include "ROM/romanalysis.h"
 
 class GBARom;
 
@@ -24,16 +27,21 @@ public:
     void dropEvent(QDropEvent *event);
 
 private slots:
-    void on_button_maps_clicked();
-
-    void on_button_browse_clicked();
-
-    void on_button_pokemon_clicked();
-
-    void on_button_trainers_clicked();
+    void open_maps();
+    void browse_rom();
+    void browse_output();
+    void open_pokemon();
+    void open_trainers();
+    void open_audio();
+    void export_all();
+    void load_rom();
 
 private:
+    QString output_dir() const;
+    void update_info();
+
     Ui::MainWindow *ui;
-    GBARom *rom;
+    QSharedPointer<GBARom> rom;
+    RomAnalysis analysis;
 };
 #endif // MAINWINDOW_H

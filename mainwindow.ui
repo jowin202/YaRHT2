@@ -6,127 +6,235 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>555</width>
-    <height>280</height>
+    <width>860</width>
+    <height>560</height>
    </rect>
+  </property>
+  <property name="windowTitle">
+   <string>YaRHT2 – GBA ROM to Pokémon Essentials</string>
   </property>
   <property name="acceptDrops">
    <bool>true</bool>
   </property>
-  <property name="windowTitle">
-   <string>MainWindow</string>
-  </property>
   <widget class="QWidget" name="centralwidget">
-   <layout class="QGridLayout" name="gridLayout_2">
-    <item row="0" column="0">
-     <layout class="QGridLayout" name="gridLayout">
-      <item row="0" column="2">
-       <widget class="QPushButton" name="button_browse">
-        <property name="text">
-         <string>Browse</string>
-        </property>
-       </widget>
-      </item>
-      <item row="0" column="1">
-       <widget class="QLineEdit" name="line_path">
-        <property name="text">
-         <string>/home/johannes/ROMs/clover.gba</string>
-        </property>
-       </widget>
-      </item>
-      <item row="0" column="0">
-       <widget class="QLabel" name="label_2">
-        <property name="text">
-         <string>ROM Path:</string>
-        </property>
-       </widget>
-      </item>
-      <item row="1" column="0">
-       <widget class="QLabel" name="label_5">
-        <property name="text">
-         <string>Output folder:</string>
-        </property>
-       </widget>
-      </item>
-      <item row="1" column="1" colspan="2">
-       <widget class="QLineEdit" name="line_output">
-        <property name="text">
-         <string>/home/johannes/output/</string>
-        </property>
-       </widget>
-      </item>
-     </layout>
-    </item>
-    <item row="1" column="0">
-     <layout class="QGridLayout" name="gridLayout_3">
-      <item row="1" column="0">
-       <widget class="QLabel" name="label_3">
-        <property name="text">
-         <string>Pokemon:</string>
-        </property>
-       </widget>
-      </item>
-      <item row="0" column="0">
-       <widget class="QLabel" name="label">
-        <property name="text">
-         <string>Maps:</string>
-        </property>
-       </widget>
-      </item>
-      <item row="0" column="1">
-       <widget class="QPushButton" name="button_maps">
-        <property name="text">
-         <string>Scan ROM for Maps</string>
-        </property>
-       </widget>
-      </item>
-      <item row="1" column="1">
-       <widget class="QPushButton" name="button_pokemon">
-        <property name="text">
-         <string>Scan ROM for Pokemon</string>
-        </property>
-       </widget>
-      </item>
-      <item row="2" column="0">
-       <widget class="QLabel" name="label_4">
-        <property name="text">
-         <string>Trainer:</string>
-        </property>
-       </widget>
-      </item>
-      <item row="2" column="1">
-       <widget class="QPushButton" name="button_trainers">
-        <property name="text">
-         <string>Scan ROM for Trainers</string>
-        </property>
-       </widget>
-      </item>
-     </layout>
-    </item>
-    <item row="2" column="0">
-     <spacer name="verticalSpacer">
-      <property name="orientation">
-       <enum>Qt::Vertical</enum>
+   <layout class="QVBoxLayout" name="layout_main" stretch="0,0,1,0">
+    <item>
+     <widget class="QLabel" name="label_title">
+      <property name="text">
+       <string>&lt;h2&gt;YaRHT2&lt;/h2&gt;Extracts maps, tilesets, scripts, Pokémon and trainers from Generation III ROMs (FireRed/LeafGreen, Ruby/Sapphire, Emerald and hacks based on them) into a Pokémon Essentials project. Drop a ROM on this window.</string>
       </property>
-      <property name="sizeHint" stdset="0">
-       <size>
-        <width>20</width>
-        <height>40</height>
-       </size>
+      <property name="wordWrap">
+       <bool>true</bool>
       </property>
-     </spacer>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="groupBox_files">
+      <property name="title">
+       <string>Files</string>
+      </property>
+      <layout class="QGridLayout" name="gridLayout_files">
+       <item row="0" column="0">
+        <widget class="QLabel" name="label_rom">
+         <property name="text">
+          <string>ROM:</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QLineEdit" name="line_path">
+         <property name="placeholderText">
+          <string>ROM file (*.gba)</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="2">
+        <widget class="QPushButton" name="button_browse">
+         <property name="text">
+          <string>Browse…</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="label_output">
+         <property name="text">
+          <string>Output folder:</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QLineEdit" name="line_output">
+         <property name="placeholderText">
+          <string>Output folder (Essentials project)</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="2">
+        <widget class="QPushButton" name="button_output">
+         <property name="text">
+          <string>Browse…</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="groupBox_info">
+      <property name="title">
+       <string>ROM analysis</string>
+      </property>
+      <layout class="QHBoxLayout" name="layout_info" stretch="1,0">
+       <item>
+        <widget class="QLabel" name="label_info">
+         <property name="text">
+          <string>No ROM loaded.</string>
+         </property>
+         <property name="alignment">
+          <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
+         </property>
+         <property name="textInteractionFlags">
+          <set>Qt::TextSelectableByMouse</set>
+         </property>
+         <property name="styleSheet">
+          <string notr="true">font-family: monospace;</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QWidget" name="widget_previews">
+         <layout class="QGridLayout" name="grid_previews">
+          <item row="0" column="0" colspan="3">
+           <widget class="QLabel" name="label_preview_map">
+            <property name="text">
+             <string/>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="label_preview_pokemon">
+            <property name="text">
+             <string/>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QLabel" name="label_preview_trainer">
+            <property name="text">
+             <string/>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="2">
+           <widget class="QLabel" name="label_preview_person">
+            <property name="text">
+             <string/>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignCenter</set>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="groupBox_export">
+      <property name="title">
+       <string>Export</string>
+      </property>
+      <layout class="QGridLayout" name="grid_export">
+       <item row="0" column="0">
+        <widget class="QPushButton" name="button_maps">
+         <property name="text">
+          <string>Maps, tilesets &amp;&amp; events…</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QPushButton" name="button_pokemon">
+         <property name="text">
+          <string>Pokémon sprites…</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="2">
+        <widget class="QPushButton" name="button_trainers">
+         <property name="text">
+          <string>Trainer sprites…</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="3">
+        <widget class="QPushButton" name="button_audio">
+         <property name="text">
+          <string>Music &amp;&amp; cries…</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0" colspan="2">
+        <widget class="QCheckBox" name="check_layered">
+         <property name="text">
+          <string>Separate tile layers (top layer above the player)</string>
+         </property>
+         <property name="checked">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="2" colspan="2">
+        <widget class="QCheckBox" name="check_scale">
+         <property name="text">
+          <string>Scale sprites 2x (Essentials size)</string>
+         </property>
+         <property name="checked">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="0" colspan="4">
+        <widget class="QCheckBox" name="check_replace_pbs">
+         <property name="text">
+          <string>Write the data PBS files (pokemon, trainers) directly into PBS/ (replaces the Essentials data, otherwise PBS_YaRHT2/)</string>
+         </property>
+         <property name="checked">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
+       <item row="3" column="0" colspan="4">
+        <widget class="QPushButton" name="button_all">
+         <property name="text">
+          <string>Export everything</string>
+         </property>
+         <property name="styleSheet">
+          <string notr="true">font-weight: bold;</string>
+         </property>
+        </widget>
+       </item>
+       <item row="4" column="0" colspan="4">
+        <widget class="QProgressBar" name="progress">
+         <property name="visible">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
     </item>
    </layout>
-  </widget>
-  <widget class="QMenuBar" name="menubar">
-   <property name="geometry">
-    <rect>
-     <x>0</x>
-     <y>0</y>
-     <width>555</width>
-     <height>30</height>
-    </rect>
-   </property>
   </widget>
   <widget class="QStatusBar" name="statusbar"/>
  </widget>

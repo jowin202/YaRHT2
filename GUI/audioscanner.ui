@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>AudioScanner</class>
+ <widget class="QWidget" name="AudioScanner">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1000</width>
+    <height>680</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>YaRHT2 – Music &amp; cries</string>
+  </property>
+  <layout class="QHBoxLayout" name="layout_main">
+   <item>
+    <widget class="QSplitter" name="splitter">
+     <property name="orientation">
+      <enum>Qt::Horizontal</enum>
+     </property>
+     <widget class="QWidget" name="widget_left">
+      <layout class="QVBoxLayout" name="layout_left" stretch="0,1,0">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <widget class="QGroupBox" name="groupBox_offsets">
+         <property name="title">
+          <string>Tables (structure scan)</string>
+         </property>
+         <layout class="QFormLayout" name="form_offsets">
+          <item row="0" column="0">
+           <widget class="QLabel" name="label_form_offsets_0">
+            <property name="text">
+             <string>Song table:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QWidget" name="widget_songs">
+            <layout class="QHBoxLayout" name="layout_songs">
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="HexSpin" name="spin_songs">
+               <property name="prefix">
+                <string>0x</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>110</width>
+                 <height>0</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>gSongTable (struct Song: header, music player)</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="status_songs">
+               <property name="minimumSize">
+                <size>
+                 <width>150</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="label_form_offsets_1">
+            <property name="text">
+             <string>Cry table:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QWidget" name="widget_cries">
+            <layout class="QHBoxLayout" name="layout_cries">
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="HexSpin" name="spin_cries">
+               <property name="prefix">
+                <string>0x</string>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>110</width>
+                 <height>0</height>
+                </size>
+               </property>
+               <property name="toolTip">
+                <string>gCryTable (ToneData 0x20, key 60)</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="status_cries">
+               <property name="minimumSize">
+                <size>
+                 <width>150</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QTreeWidget" name="tree_songs"/>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="groupBox_export">
+         <property name="title">
+          <string>Export</string>
+         </property>
+         <layout class="QVBoxLayout" name="layout_export">
+          <item>
+           <widget class="QCheckBox" name="check_songs">
+            <property name="text">
+             <string>Songs as MIDI (Audio/BGM, Audio/SE) + SoundFont</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="check_cries">
+            <property name="text">
+             <string>Cries as WAV (Audio/SE/Cries)</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="label_hint">
+            <property name="text">
+             <string>The MIDI files use the generated soundfont_gba.sf2. Set &quot;midiSoundFont&quot; in the mkxp.json of the Essentials project to this file to hear the original instruments.</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="button_export">
+            <property name="text">
+             <string>Export audio</string>
+            </property>
+            <property name="styleSheet">
+             <string notr="true">font-weight: bold;</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QProgressBar" name="progress">
+            <property name="visible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="widget_right">
+      <layout class="QVBoxLayout" name="layout_right" stretch="1,1">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <widget class="QGroupBox" name="groupBox_song">
+         <property name="title">
+          <string>Song</string>
+         </property>
+         <layout class="QVBoxLayout" name="layout_box_song">
+          <item>
+           <widget class="QPlainTextEdit" name="text_song">
+            <property name="readOnly">
+             <bool>true</bool>
+            </property>
+            <property name="styleSheet">
+             <string notr="true">font-family: monospace;</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="groupBox_cries">
+         <property name="title">
+          <string>Cries</string>
+         </property>
+         <layout class="QVBoxLayout" name="layout_box_cries">
+          <item>
+           <widget class="QListWidget" name="list_cries"/>
+          </item>
+          <item>
+           <widget class="QWidget" name="widget_cry_buttons">
+            <layout class="QHBoxLayout" name="layout_cry_buttons" stretch="0,1">
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QPushButton" name="button_play_cry">
+               <property name="text">
+                <string>Play cry</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="label_cry_info">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>HexSpin</class>
+   <extends>QSpinBox</extends>
+   <header>GUI/hexspin.h</header>
+  </customwidget>
+ </customwidgets>
+ <resources/>
+ <connections/>
+</ui>
