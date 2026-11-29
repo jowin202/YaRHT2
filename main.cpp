@@ -11,6 +11,8 @@
 /*
  * GUI:  YaRHT2
  * CLI:  YaRHT2 --analyze <rom>
+ *       YaRHT2 <rom> <output dir> [options]
+ *       YaRHT2 -i <rom> -o <output dir> [options]
  *       YaRHT2 --export <rom> <output dir> [--maps] [--pokemon] [--trainers] [--audio] [--data] [--replace-pbs] [--combined-layers] [--no-scale] [--rom-names]
  *       (without --maps/--pokemon/--trainers/--audio/--data everything is exported)
  */
@@ -21,6 +23,8 @@ int run_cli(const QStringList &arguments)
     parser.addHelpOption();
     parser.addOption({"analyze", "Prints the found tables of <rom>.", "rom"});
     parser.addOption({"export", "Exports <rom> into the output folder (positional argument).", "rom"});
+    parser.addOption({{"i", "input"}, "Input ROM file.", "rom"});
+    parser.addOption({{"o", "output"}, "Output folder.", "folder"});
     parser.addOption({"maps", "Export maps, tilesets and events."});
     parser.addOption({"pokemon", "Export Pokemon graphics."});
     parser.addOption({"trainers", "Export trainer graphics."});
@@ -30,11 +34,23 @@ int run_cli(const QStringList &arguments)
     parser.addOption({"combined-layers", "Combine bottom and top tile layer (old behaviour)."});
     parser.addOption({"no-scale", "Do not scale sprites 2x."});
     parser.addOption({"rom-names", "Use the names from the ROM as file names instead of Essentials IDs."});
-    parser.addPositionalArgument("output", "Output folder for --export.");
+    parser.addPositionalArgument("rom", "Input ROM file (if not given with -i/--export/--analyze).", "[rom]");
+    parser.addPositionalArgument("output", "Output folder (if not given with -o).", "[output]");
     parser.process(arguments);
 
     QTextStream out(stdout);
-    QString path = parser.isSet("analyze") ? parser.value("analyze") : parser.value("export");
+    QStringList positional = parser.positionalArguments();
+    QString path;
+    if (parser.isSet("analyze")) path = parser.value("analyze");
+    else if (parser.isSet("export")) path = parser.value("export");
+    else if (parser.isSet("input")) path = parser.value("input");
+    else if (!positional.isEmpty()) path = positional.takeFirst();
+    QString output_dir = parser.isSet("output") ? parser.value("output") : (positional.isEmpty() ? QString() : positional.first());
+    if (path.isEmpty())
+    {
+        out << "No input ROM given\n";
+        parser.showHelp(1);
+    }
     GBARom rom(path);
     if (!rom.valid)
     {
@@ -47,12 +63,12 @@ int run_cli(const QStringList &arguments)
     if (parser.isSet("analyze"))
         return 0;
 
-    if (parser.positionalArguments().isEmpty())
+    if (output_dir.isEmpty())
     {
         out << "No output folder given\n";
         return 1;
     }
-    ProjectExporter exporter(&rom, analysis, parser.positionalArguments().first());
+    ProjectExporter exporter(&rom, analysis, output_dir);
     ProjectExporter::Options options;
     options.layered_tilesets = !parser.isSet("combined-layers");
     options.scale_sprites = !parser.isSet("no-scale");
@@ -81,13 +97,8 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName("YaRHT2");
     QApplication::setApplicationName("YaRHT2");
 
-    bool cli = false;
-    for (int i = 1; i < argc; i++)
-    {
-        QString arg = argv[i];
-        if (arg == "--analyze" || arg == "--export" || arg == "--help" || arg == "-h")
-            cli = true;
-    }
+    // any argument switches to the command line mode
+    bool cli = argc > 1;
     if (cli)
     {
         QGuiApplication::setAttribute(Qt::AA_Use96Dpi);
