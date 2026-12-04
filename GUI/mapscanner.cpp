@@ -17,6 +17,7 @@
 #include <QGroupBox>
 #include <QApplication>
 #include <QMessageBox>
+#include <QSettings>
 #include <QPainter>
 
 using namespace GuiHelpers;
@@ -26,6 +27,7 @@ MapScanner::MapScanner(QSharedPointer<GBARom> rom, const RomAnalysis &analysis, 
 {
     ui = new Ui::MapScanner;
     ui->setupUi(this);
+    ui->check_map_preview->setChecked(QSettings().value("map_preview", false).toBool());
     this->rom = rom;
     this->analysis = analysis;
     this->output_dir = out_dir;
@@ -334,6 +336,8 @@ void MapScanner::export_maps()
     options.layered_tilesets = ui->check_layered->isChecked();
     options.person_sprites = ui->check_sprites->isChecked();
     options.pbs_files = ui->check_pbs->isChecked();
+    options.map_previews = ui->check_map_preview->isChecked();
+    QSettings().setValue("map_preview", options.map_previews);
 
     setEnabled(false);
     ui->progress->setVisible(true);

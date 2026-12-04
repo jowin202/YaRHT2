@@ -9,6 +9,7 @@ Usage:
     yarht2.py -i <rom> -o <output dir> [options]
     yarht2.py --export <rom> <output dir> [--maps] [--pokemon] [--trainers] [--audio]
               [--data] [--replace-pbs] [--combined-layers] [--no-scale] [--rom-names]
+              [--map-preview]
     (without --maps/--pokemon/--trainers/--audio/--data everything is exported)
 
 Requires Pillow (pip install pillow) for the PNG files.
@@ -2802,7 +2803,11 @@ class TilesetExporter:
 
     def render_map(self, rom, primary_offset, secondary_offset, width, height, map_data):
         pair = self.render_pair(rom, primary_offset, secondary_offset)
-        img = Image(16 * width, 16 * height, pair.bottom.pal)
+        # transparent pixels show the backdrop color of the GBA: color 0 of BG palette 0
+        # (the first color of the primary tileset palettes)
+        pal = list(pair.bottom.pal)
+        pal[0] = gba_color(rom.read16(self.tileset_info(primary_offset).get("palette_offset", 0)))
+        img = Image(16 * width, 16 * height, pal)
         comb = pair.combined()
         for i in range(min(width * height, len(map_data))):
             mid = map_data[i] & 0x3FF
@@ -5319,6 +5324,22 @@ class Options:
         self.pbs_trainers = True
         self.replace_pbs = False
         self.trainer_type_graphics = True
+        self.map_previews = False  # map_preview/MapXXX_NAME.png (every map rendered)
+
+
+def map_preview_name(map_id, map_name):
+    """file name of a map preview: Map001_PALLET_TOWN.png"""
+    safe = ""
+    for c in map_name:
+        if ('0' <= c <= '9') or ('A' <= c <= 'Z') or ('a' <= c <= 'z'):
+            safe += c
+        elif safe and not safe.endswith('_'):
+            safe += '_'
+    safe = safe.rstrip('_')
+    name = "Map%03d" % map_id
+    if safe:
+        name += "_" + safe
+    return name + ".png"
 
 
 class ProjectExporter:
@@ -5376,6 +5397,23 @@ class ProjectExporter:
             converter.bgm_names = SoundExporter(rom).bgm_names(a.song_table)
         converter.progress = lambda done, total: report("Writing map %d / %d" % (done, total), done, total)
         converter.write_data_to_rxio_files()
+
+        if options.map_previews:
+            # every map as one image (same map ids as Data/MapXXX.rxdata)
+            dir_preview = out + "map_preview" + os.sep
+            mkpath(dir_preview)
+            total = sum(len(group) for group in map_data)
+            map_id = 1
+            for group in map_data:
+                for m in group:
+                    if map_id % 50 == 0:
+                        report("Rendering map preview %d / %d" % (map_id, total), map_id, total)
+                    w, h = m.get("width", 0), m.get("height", 0)
+                    if w > 0 and h > 0:
+                        img = te.render_map(rom, m.get("tileset1_offset", 0), m.get("tileset2_offset", 0), w, h,
+                                            m.get("map_data", []))
+                        img.save(dir_preview + map_preview_name(map_id, converter.map_name(m)))
+                    map_id += 1
 
         if options.person_sprites:
             report("Exporting overworld sprites", 3, 4)
@@ -5468,6 +5506,7 @@ _OPTIONS = [
     (["combined-layers"], None, "Combine bottom and top tile layer (old behaviour)."),
     (["no-scale"], None, "Do not scale sprites 2x."),
     (["rom-names"], None, "Use the names from the ROM as file names instead of\nEssentials IDs."),
+    (["map-preview"], None, "Also render every map into map_preview/ (PNG)."),
 ]
 
 
@@ -5600,6 +5639,7 @@ def run_cli(argv):
     options.scale_sprites = not is_set("no-scale")
     options.essentials_names = not is_set("rom-names")
     options.replace_pbs = is_set("replace-pbs")
+    options.map_previews = is_set("map-preview")
     everything = not any(is_set(x) for x in ("maps", "pokemon", "trainers", "audio", "data"))
     last = [None]
 
@@ -5607,6 +5647,8 @@ def run_cli(argv):
         m = message
         if m.startswith("Writing map"):
             m = "Writing maps"
+        if m.startswith("Rendering map preview"):
+            m = "Rendering map previews"
         if m.startswith("Converting song"):
             m = "Converting songs"
         if m.startswith("Exporting cry"):

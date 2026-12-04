@@ -92,6 +92,32 @@ void ProjectExporter::export_maps(const Options &options, Progress progress)
     converter.progress = [&](int done, int total) { report(QString("Writing map %1 / %2").arg(done).arg(total), done, total); };
     converter.write_data_to_rxio_files();
 
+    if (options.map_previews)
+    {
+        // every map as one image (same map ids as Data/MapXXX.rxdata)
+        QString dir_preview = output_dir + "map_preview" + QDir::separator();
+        dir.mkpath(dir_preview);
+        int total = 0;
+        for (int g = 0; g < map_data.count(); g++)
+            total += map_data.at(g).toArray().count();
+        int id = MapToRXIO::map_id_offset();
+        for (int g = 0; g < map_data.count(); g++)
+        {
+            QJsonArray group = map_data.at(g).toArray();
+            for (int m = 0; m < group.count(); m++, id++)
+            {
+                QJsonObject map = group.at(m).toObject();
+                if (id % 50 == 0) report(QString("Rendering map preview %1 / %2").arg(id).arg(total), id, total);
+                QImage img = exporter.tileset_exporter->render_map(rom, map.value("tileset1_offset").toInt(),
+                                                                   map.value("tileset2_offset").toInt(),
+                                                                   map.value("width").toInt(), map.value("height").toInt(),
+                                                                   map.value("map_data").toArray());
+                if (!img.isNull() && img.width() > 0 && img.height() > 0)
+                    img.save(dir_preview + map_preview_name(id, converter.map_name(map)));
+            }
+        }
+    }
+
     if (options.person_sprites)
     {
         report("Exporting overworld sprites", 3, 4);
@@ -100,6 +126,23 @@ void ProjectExporter::export_maps(const Options &options, Progress progress)
         sprite_exporter.export_map_person_sprites(rom, analysis.event_pics, analysis.event_palettes);
     }
     report("Maps done", 4, 4);
+}
+
+QString ProjectExporter::map_preview_name(int map_id, const QString &map_name)
+{
+    // only ASCII letters and digits, everything else becomes one '_'
+    QString safe;
+    for (QChar c : map_name)
+    {
+        ushort u = c.unicode();
+        bool ok = (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z');
+        if (ok) safe += c;
+        else if (!safe.isEmpty() && !safe.endsWith('_')) safe += '_';
+    }
+    while (safe.endsWith('_')) safe.chop(1);
+    QString name = QString("Map%1").arg(map_id, 3, 10, QChar('0'));
+    if (!safe.isEmpty()) name += "_" + safe;
+    return name + ".png";
 }
 
 void ProjectExporter::export_pokemon(const Options &options, Progress progress)

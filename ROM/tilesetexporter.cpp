@@ -240,7 +240,10 @@ QImage TilesetExporter::render_map(GBARom *rom, int primary_offset, int secondar
 {
     RenderedPair pair = render_pair(rom, primary_offset, secondary_offset);
     QImage img(16*width, 16*height, QImage::Format_ARGB32);
-    img.fill(Qt::black);
+    // transparent pixels show the backdrop color of the GBA: color 0 of BG palette 0
+    // (the first color of the primary tileset palettes)
+    int v = rom->read16bit(tileset_info(primary_offset).value("palette_offset").toInt());
+    img.fill(qRgba(get_red(v), get_green(v), get_blue(v), 255));
     QPainter painter(&img);
     for (int i = 0; i < width*height && i < map_data.count(); i++)
     {

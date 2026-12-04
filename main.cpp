@@ -13,7 +13,7 @@
  * CLI:  YaRHT2 --analyze <rom>
  *       YaRHT2 <rom> <output dir> [options]
  *       YaRHT2 -i <rom> -o <output dir> [options]
- *       YaRHT2 --export <rom> <output dir> [--maps] [--pokemon] [--trainers] [--audio] [--data] [--replace-pbs] [--combined-layers] [--no-scale] [--rom-names]
+ *       YaRHT2 --export <rom> <output dir> [--maps] [--pokemon] [--trainers] [--audio] [--data] [--replace-pbs] [--combined-layers] [--no-scale] [--rom-names] [--map-preview]
  *       (without --maps/--pokemon/--trainers/--audio/--data everything is exported)
  */
 int run_cli(const QStringList &arguments)
@@ -34,6 +34,7 @@ int run_cli(const QStringList &arguments)
     parser.addOption({"combined-layers", "Combine bottom and top tile layer (old behaviour)."});
     parser.addOption({"no-scale", "Do not scale sprites 2x."});
     parser.addOption({"rom-names", "Use the names from the ROM as file names instead of Essentials IDs."});
+    parser.addOption({"map-preview", "Also render every map into map_preview/ (PNG)."});
     parser.addPositionalArgument("rom", "Input ROM file (if not given with -i/--export/--analyze).", "[rom]");
     parser.addPositionalArgument("output", "Output folder (if not given with -o).", "[output]");
     parser.process(arguments);
@@ -74,11 +75,13 @@ int run_cli(const QStringList &arguments)
     options.scale_sprites = !parser.isSet("no-scale");
     options.essentials_names = !parser.isSet("rom-names");
     options.replace_pbs = parser.isSet("replace-pbs");
+    options.map_previews = parser.isSet("map-preview");
     bool all = !parser.isSet("maps") && !parser.isSet("pokemon") && !parser.isSet("trainers") && !parser.isSet("audio") && !parser.isSet("data");
     QString last;
     auto progress = [&](const QString &message, int, int) {
         QString m = message;
         if (m.startsWith("Writing map")) m = "Writing maps";
+        if (m.startsWith("Rendering map preview")) m = "Rendering map previews";
         if (m.startsWith("Converting song")) m = "Converting songs";
         if (m.startsWith("Exporting cry")) m = "Exporting cries";
         if (m != last) { out << m << "\n"; out.flush(); last = m; }

@@ -57,6 +57,7 @@ Usage: yarht2.py [options] [rom] [output]
   --combined-layers      Combine bottom and top tile layer (old behaviour).
   --no-scale             Do not scale sprites 2x.
   --rom-names            Use the names from the ROM as file names instead of Essentials IDs.
+  --map-preview          Also render every map into map_preview/ (PNG).
 ```
 
 Without `--maps`, `--pokemon`, `--trainers`, `--audio` or `--data` everything is exported.
@@ -84,6 +85,7 @@ output/
 ├── soundfont_gba.sf2              the instruments of the ROM, one bank per voice set
 ├── PBS/                           encounters.txt, map_connections.txt, map_metadata.txt
 ├── PBS_YaRHT2/                    pokemon.txt, trainers.txt, trainer_types.txt
+├── map_preview/Map001_NAME.png    every map as one image (only with --map-preview)
 └── trainer_classes.txt
 ```
 
@@ -93,6 +95,10 @@ output/
   layer is drawn above the player. GBA collision is stored per map cell, RPG Maker passability per tile:
   every tile gets its most common passability and exceptions are written to layer 3 as invisible blocker/passer
   tiles (the last row of the tileset).
+- **Map previews:** `--map-preview` (GUI: "Also render every map into map_preview/") renders every map with
+  both tile layers into `map_preview/`. The numbers are the RPG Maker map ids (`Map001_PETALBURG_CITY.png` belongs
+  to `Data/Map001.rxdata`). Transparent pixels show the backdrop color like on the GBA (color 0 of the first
+  palette of the primary tileset).
 - **Events:** event scripts are converted into comments; messages become "Show Text" commands, conditional
   jumps become conditional branches with a `false` script condition that has to be adapted by hand. Items
   (`giveitem`, `finditem`, hidden items) become `pbReceiveItem` / `pbItemBall` calls.

@@ -350,6 +350,16 @@
            </widget>
           </item>
           <item>
+           <widget class="QCheckBox" name="check_map_preview">
+            <property name="text">
+             <string>Also render every map into map_preview/ (PNG)</string>
+            </property>
+            <property name="checked">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QPushButton" name="button_export">
             <property name="text">
              <string>Export maps</string>

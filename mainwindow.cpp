@@ -34,6 +34,7 @@ MainWindow::MainWindow(QWidget *parent)
     ui->check_layered->setChecked(settings.value("layered", true).toBool());
     ui->check_scale->setChecked(settings.value("scale", true).toBool());
     ui->check_replace_pbs->setChecked(settings.value("replace_pbs", false).toBool());
+    ui->check_map_preview->setChecked(settings.value("map_preview", false).toBool());
 
     connect(ui->button_browse, &QPushButton::clicked, this, &MainWindow::browse_rom);
     connect(ui->button_output, &QPushButton::clicked, this, &MainWindow::browse_output);
@@ -47,6 +48,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->check_layered, &QCheckBox::toggled, this, [](bool b) { QSettings().setValue("layered", b); });
     connect(ui->check_scale, &QCheckBox::toggled, this, [](bool b) { QSettings().setValue("scale", b); });
     connect(ui->check_replace_pbs, &QCheckBox::toggled, this, [](bool b) { QSettings().setValue("replace_pbs", b); });
+    connect(ui->check_map_preview, &QCheckBox::toggled, this, [](bool b) { QSettings().setValue("map_preview", b); });
 
     update_info();
     if (QFileInfo::exists(ui->line_path->text()))
@@ -218,6 +220,7 @@ void MainWindow::export_all()
     options.layered_tilesets = ui->check_layered->isChecked();
     options.scale_sprites = ui->check_scale->isChecked();
     options.replace_pbs = ui->check_replace_pbs->isChecked();
+    options.map_previews = ui->check_map_preview->isChecked();
 
     setEnabled(false);
     ui->progress->setVisible(true);

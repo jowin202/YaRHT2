@@ -28,6 +28,7 @@ public:
         bool pbs_trainers = true;        //trainers.txt, trainer_types.txt
         bool replace_pbs = false;        //write them into PBS/ instead of PBS_YaRHT2/
         bool trainer_type_graphics = true; //Graphics/Trainers/<TYPE>.png
+        bool map_previews = false;       //map_preview/MapXXX_NAME.png (every map rendered)
     };
 
     // progress(message, done, total)
@@ -44,6 +45,9 @@ public:
 
     // creates missing RPG Maker data files, existing files are never touched
     void create_project_files();
+
+    // file name of a map preview: Map001_PALLET_TOWN.png
+    static QString map_preview_name(int map_id, const QString &map_name);
 
     RomAnalysis analysis;
 
