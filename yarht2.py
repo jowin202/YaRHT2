@@ -1698,6 +1698,16 @@ class SoundExporter:
                 names[i] = self.song_name(i, 0)
         return names
 
+    def song_files(self, song_table):
+        """song id -> (folder in Audio/, file name) of all exported songs"""
+        files = {}
+        count = self.count_songs(song_table)
+        for i in range(count):
+            header, player, tracks, voicegroup = self.song_info(song_table, i)
+            if tracks > 0:
+                files[i] = ("BGM" if player == 0 else "SE", self.song_name(i, player))
+        return files
+
     @staticmethod
     def song_name(index, player):
         return ("song_%03d" if player == 0 else "se_%03d") % index
@@ -3331,6 +3341,14 @@ class Factory:
                 "@list": [{"@code": 0, "@parameters": [], "RXClass": "RPG::MoveCommand"}], "RXClass": "RPG::MoveRoute"}
 
     @staticmethod
+    def move_command(code, parameters):
+        return {"@code": code, "@parameters": parameters, "RXClass": "RPG::MoveCommand"}
+
+    @staticmethod
+    def color_tone(r, g, b, gray, tone):
+        return {"r": r, "g": g, "b": b, "alpha_gray": gray, "RXClass": "Tone" if tone else "Color"}
+
+    @staticmethod
     def event_page(always_on_top, direction_fix, step_anime, through, walk_anime, move_type, move_speed, move_freq,
                    trigger, condition, lst, graphic, move_route):
         return {"@always_on_top": always_on_top, "@condition": condition, "@direction_fix": direction_fix,
@@ -3357,8 +3375,8 @@ BASE_COMMANDS = [
     (0x05, "goto", "p"), (0x06, "goto_if", "cp"), (0x07, "call_if", "cp"), (0x08, "gotostd", "b"),
     (0x09, "callstd", "b"), (0x0A, "gotostd_if", "cb"), (0x0B, "callstd_if", "cb"), (0x0C, "returnram", ""),
     (0x0D, "endram", ""), (0x0E, "setmysteryeventstatus", "b"), (0x0F, "loadword", "bw"), (0x10, "loadbyte", "bb"),
-    (0x11, "setptr", "bw"), (0x12, "loadbytefromptr", "bw"), (0x13, "setptrbyte", "bp"), (0x14, "copylocal", "bb"),
-    (0x15, "copybyte", "pw"), (0x16, "setvar", "hh"), (0x17, "addvar", "hh"), (0x18, "subvar", "hh"),
+    (0x11, "setptr", "bw"), (0x12, "loadbytefromptr", "bw"), (0x13, "setptrbyte", "bw"), (0x14, "copylocal", "bb"),
+    (0x15, "copybyte", "ww"), (0x16, "setvar", "hh"), (0x17, "addvar", "hh"), (0x18, "subvar", "hh"),
     (0x19, "copyvar", "hh"), (0x1A, "setorcopyvar", "hh"), (0x1B, "compare_local_to_local", "bb"),
     (0x1C, "compare_local_to_value", "bb"), (0x1D, "compare_local_to_ptr", "bw"), (0x1E, "compare_ptr_to_local", "wb"),
     (0x1F, "compare_ptr_to_value", "wb"), (0x20, "compare_ptr_to_ptr", "ww"), (0x21, "compare_var_to_value", "hh"),
@@ -3441,77 +3459,528 @@ def h8(v):
 MAX_COMMANDS = 4000
 MAX_DEPTH = 24
 _TRAINER_TYPE_NAMES = ["single", "continue_script_no_music", "continue_script", "single_no_intro_text", "double",
-                       "rematch", "continue_script_double", "rematch_double", "continue_script_double_no_music"]
+                       "rematch", "continue_script_double", "rematch_double", "continue_script_double_no_music",
+                       "earlyrival"]
 _COND_OPS = ["<", "==", ">", "<=", ">=", "!="]
+
+# RPG Maker ids of the GBA flags and variables (see README)
+SWITCH_BASE = 1000            # flag f (< 0x1000) -> switch 1000 + f
+VARIABLE_BASE = 1000          # var 0x4000 + k -> variable 1000 + k
+SPECIAL_VARIABLE_BASE = 1300  # var 0x8000 + k -> variable 1300 + k (VAR_RESULT 0x800D -> 1313)
+STR_VARIABLE_BASE = 1400      # STR_VAR_1..3 -> variables 1400..1402 (shown with \v[1400] in texts)
+TRAINER_FLAGS_START = 0x500
+VAR_RESULT = 0x800D
+VAR_LAST_TALKED = 0x800F
+
+# convert() results
+R_END, R_RETURN, R_JUMP, R_STOP = 0, 1, 2, 3
+
+# GBA comparison (0 <, 1 ==, 2 >, 3 <=, 4 >=, 5 !=) -> RPG Maker variable operator (0 ==, 1 >=, 2 <=, 3 >, 4 <, 5 !=)
+_RM_OPS = [4, 0, 3, 2, 1, 5]
+# movement directions (0 down, 1 up, 2 left, 3 right) -> RPG Maker move / turn commands and jump offsets
+_RM_MOVE = [1, 4, 2, 3]
+_RM_TURN = [16, 19, 17, 18]
+_DX = [0, 0, -1, 1]
+_DY = [1, -1, 0, 0]
+# GBA directions (1 south, 2 north, 3 west, 4 east) -> movement direction
+_GBA_DIR = {1: 0, 2: 1, 3: 2, 4: 3}
+
+# movement actions (pokefirered / pokeemerald include/constants/event_object_movement.h):
+# (first, last, kind), directional kinds are ordered down, up, left, right
+_MOVEMENTS_FRLG = [
+    (0x00, 0x07, "face"), (0x08, 0x13, "walk"), (0x14, 0x17, "jump2"), (0x18, 0x1C, "delay"), (0x1D, 0x20, "walk"),
+    (0x21, 0x30, "face"), (0x31, 0x44, "walk"), (0x46, 0x49, "jump2"), (0x4A, 0x4A, "face_player"),
+    (0x4B, 0x4B, "face_away"), (0x4C, 0x4C, "lock"), (0x4D, 0x4D, "unlock"), (0x4E, 0x51, "jump"),
+    (0x52, 0x55, "jump0"), (0x60, 0x60, "invisible"), (0x61, 0x61, "visible"), (0x62, 0x62, "exclaim"),
+    (0x9B, 0x9E, "walk"), (0xA0, 0xA3, "walk"), (0xA6, 0xA9, "jump2"), (0xFE, 0xFF, "end"),
+]
+_MOVEMENTS_RSE = [
+    (0x00, 0x03, "face"), (0x04, 0x0B, "walk"), (0x0C, 0x0F, "jump2"), (0x10, 0x14, "delay"), (0x15, 0x18, "walk"),
+    (0x19, 0x28, "face"), (0x29, 0x38, "walk"), (0x3A, 0x3D, "jump2"), (0x3E, 0x3E, "face_player"),
+    (0x3F, 0x3F, "face_away"), (0x40, 0x40, "lock"), (0x41, 0x41, "unlock"), (0x42, 0x45, "jump"),
+    (0x46, 0x49, "jump0"), (0x54, 0x54, "invisible"), (0x55, 0x55, "visible"), (0x56, 0x56, "exclaim"),
+    (0xFE, 0xFF, "end"),
+]
+_DELAY_FRAMES = [1, 2, 4, 8, 16]
+
+# GBA weather -> Essentials weather id number (-1: not possible)
+_WEATHER = [0, 0, 0, 1, 3, 2, 8, -1, 5, 8, -1, 0, 7, 6, -1]
+
+
+def flag_switch(flag):
+    return SWITCH_BASE + flag if 0 <= flag < 0x1000 else 0
+
+
+def var_variable(var):
+    if 0x4000 <= var <= 0x40FF:
+        return VARIABLE_BASE + var - 0x4000
+    if 0x8000 <= var <= 0x80FF:
+        return SPECIAL_VARIABLE_BASE + var - 0x8000
+    return 0
+
+
+def ruby_string(text):
+    return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def frames_to_wait(frames):
+    """GBA frames (60 per second) -> Essentials wait units (20 per second)"""
+    return max(1, (frames + 2) // 3)
+
+
+class ScriptContext:
+    """data of the project and the current map used by the script conversion"""
+
+    def __init__(self):
+        self.item_names = []      # item id -> Essentials ID
+        self.species_names = []
+        self.move_names = []
+        self.trainers = []        # trainer id -> (trainer type, name, version) or None
+        self.maps = {}            # (group, num) -> RPG Maker map id
+        self.warps = {}           # (group, num) -> [(x, y), ...]
+        self.audio = {}           # song id -> (folder, file name)
+        self.map_key = (-1, -1)   # current map
+        self.objects = {}         # local id -> (event id, flag)
 
 
 class ScriptExtractor:
-    def __init__(self, engine=None):
+    """
+    Converts a GBA event script into an RPG Maker XP event command list.
+
+    The command layout is taken from the decompilation projects (asm/macros/event.inc). Commands that have an
+    RPG Maker XP / Essentials equivalent are converted (messages, flags -> switches, vars -> variables,
+    conditions -> conditional branches, movements -> move routes, warps, items, Pokemon, trainer and wild
+    battles, marts, audio, weather, ...), everything else becomes a comment. "goto" loops and jumps to already
+    converted code become labels.
+    """
+
+    def __init__(self, engine=None, context=None):
         if engine is None:
             engine = EngineInfo(ENGINE_FRLG)
         self.engine = engine
+        self.context = context if context is not None else ScriptContext()
         self.commands = {c[0]: c for c in BASE_COMMANDS}
         if engine.engine == ENGINE_RSE:
             for c in EMERALD_COMMANDS:
                 self.commands[c[0]] = c
+        self.movements = _MOVEMENTS_RSE if engine.engine == ENGINE_RSE else _MOVEMENTS_FRLG
+        self.list = []
         self.call_stack = set()
-        self.goto_addresses = set()
+        self.visited = set()          # (call context, offset)
+        self.call_indent = {}
+        self.used_return_labels = set()
+        self.ctx = 0
+        self.ctx_count = 0
         self.map_id = 0
         self.event_id = 0
         self.command_count = 0
-        self.last_compare = ""
+        self.last_compare = ("none",)
         self.special_vars = {}
-        self.last_loaded_text = -1
-        self.item_names = []
+        self.wild_battle = None
+        self.trainer_switch = 0       # switch of the first trainer battle
 
-    def add_comment(self, lst, indent, text):
-        lst.append(Factory.event_command(108, indent, [text]))
+    # ---------------- output helpers ----------------
 
-    def add_message(self, rom, lst, indent, text_offset):
+    def cmd(self, code, indent, params):
+        self.list.append(Factory.event_command(code, indent, params))
+
+    def add_comment(self, indent, text):
+        self.cmd(108, indent, [text])
+
+    def add_script(self, indent, text):
+        self.cmd(355, indent, [text])
+
+    def set_result(self, indent, expression, var=VAR_RESULT):
+        self.add_script(indent, "pbSet(%d, %s)" % (var_variable(var), expression))
+
+    def add_message(self, rom, indent, text_offset):
+        # every paragraph becomes one "Show Text" (101) with continuation lines (401)
         paragraphs = rom.read_message(text_offset)
         if not paragraphs:
-            lst.append(Factory.event_command(101, indent, [""]))
+            self.cmd(101, indent, [""])
             return
         for lines in paragraphs:
             for i, line in enumerate(lines):
-                lst.append(Factory.event_command(101 if i % 4 == 0 else 401, indent, [line]))
+                for k in range(3):
+                    line = line.replace("[STR_VAR_%d]" % (k + 1), "\\v[%d]" % (STR_VARIABLE_BASE + k))
+                # RPG Maker shows max. 4 lines per message
+                self.cmd(101 if i % 4 == 0 else 401, indent, [line])
+
+    def message_text(self, rom, text_offset):
+        return " ".join(" ".join(lines) for lines in rom.read_message(text_offset))
+
+    def add_choices(self, indent, var):
+        """Yes / No choice that sets var to 1 (yes) or 0 (no)"""
+        v = var_variable(var)
+        self.cmd(102, indent, [["Yes", "No"], 2])
+        for i, text in enumerate(("Yes", "No")):
+            self.cmd(402, indent, [i, text])
+            self.cmd(122, indent + 1, [v, v, 0, 0, 1 - i])
+            self.cmd(0, indent + 1, [])
+        self.cmd(404, indent, [])
+
+    def add_switch(self, indent, flag, on):
+        s = flag_switch(flag)
+        if s:
+            self.cmd(121, indent, [s, s, 0 if on else 1])
+        return s != 0
+
+    def symbol(self, names, index):
+        if 0 < index < len(names) and names[index] != '':
+            return ":" + names[index]
+        return None
+
+    def item(self, item):
+        return self.symbol(self.context.item_names, item)
+
+    def species(self, species):
+        return self.symbol(self.context.species_names, species)
+
+    def move(self, move):
+        return self.symbol(self.context.move_names, move)
+
+    def value_expression(self, value):
+        """script expression of a "var or value" argument"""
+        v = var_variable(value)
+        return "$game_variables[%d]" % v if v else str(value)
+
+    def event_flag(self):
+        """flag of the converted person event (0: none)"""
+        for event_id, flag in self.context.objects.values():
+            if event_id == self.event_id:
+                return flag
+        return 0
+
+    def is_std_item_parameter(self, rom, offset):
+        """True if the setorcopyvar commands at offset are followed by a callstd that gives an item"""
+        while rom.read8(offset) == 0x1A:
+            offset += 5
+        return rom.read8(offset) == 0x09 and rom.read8(offset + 1) in (0, 1, 8, 9)
+
+    def character(self, local_id):
+        """RPG Maker character id of a GBA object (-1 player, 0 this event, None unknown)"""
+        if local_id == 0xFF:
+            return -1
+        if local_id == VAR_LAST_TALKED:
+            return 0
+        obj = self.context.objects.get(local_id)
+        return obj[0] if obj else None
+
+    def character_expression(self, local_id):
+        c = self.character(local_id)
+        if c is None:
+            return None
+        if c == 0:
+            return "get_character(0)"
+        return "$game_player" if c < 0 else "$game_map.events[%d]" % c
+
+    # ---------------- conditions ----------------
 
     def condition_text(self, condition):
         op = _COND_OPS[condition] if 0 <= condition < 6 else "cond_%d" % condition
-        if self.last_compare.startswith("flag "):
-            if condition == 1:
-                return self.last_compare + " is set"
+        k = self.last_compare
+        if k[0] == "flag":
+            if condition in (1, 4):
+                return "flag %s is set" % h4(k[1])
             if condition in (0, 5):
-                return self.last_compare + " is not set"
-        if not self.last_compare:
-            return "result " + op
-        return self.last_compare + " " + op
+                return "flag %s is not set" % h4(k[1])
+            return "flag %s %s" % (h4(k[1]), op)
+        if k[0] == "var_value":
+            return "var %s %s %s" % (h4(k[1]), op, h4(k[2]))
+        if k[0] == "var_var":
+            return "var %s %s var %s" % (h4(k[1]), op, h4(k[2]))
+        if k[0] == "other":
+            return "%s %s" % (k[1], op)
+        return "result " + op
+
+    def branch_parameters(self, condition, description):
+        """parameters of the conditional branch (111) for goto_if / call_if"""
+        k = self.last_compare
+        if 0 <= condition < 6:
+            if k[0] == "flag":
+                s = flag_switch(k[1])
+                if s and condition in (1, 4):
+                    return [0, s, 0]
+                if s and condition in (0, 5):
+                    return [0, s, 1]
+            elif k[0] == "var_value":
+                v = var_variable(k[1])
+                if v:
+                    return [1, v, 0, k[2], _RM_OPS[condition]]
+            elif k[0] == "var_var":
+                v1, v2 = var_variable(k[1]), var_variable(k[2])
+                if v1 and v2:
+                    return [1, v1, 1, v2, _RM_OPS[condition]]
+                if v1:
+                    return [1, v1, 0, k[2], _RM_OPS[condition]]
+        return [12, "false # %s if %s" % (description, self.condition_text(condition))]
+
+    # ---------------- labels ----------------
+
+    def label(self, offset):
+        name = h8(offset + 0x08000000)
+        return name if self.ctx == 0 else "%s/%d" % (name, self.ctx)
+
+    def enter(self, offset, indent):
+        """marks the script position as converted (label), returns False and adds a jump if it was converted before"""
+        key = (self.ctx, offset)
+        if key in self.visited:
+            self.cmd(119, indent, [self.label(offset)])
+            return False
+        self.visited.add(key)
+        self.cmd(118, indent, [self.label(offset)])
+        return True
+
+    def remove_unused_labels(self):
+        used = set(c["@parameters"][0] for c in self.list if c["@code"] == 119)
+        self.list = [c for c in self.list if c["@code"] != 118 or c["@parameters"][0] in used]
+
+    # ---------------- conversion ----------------
 
     def convert_script_to_rpgmaker_event_list(self, rom, offset, map_id, event_id):
-        lst = []
+        self.list = []
         self.map_id = map_id
         self.event_id = event_id
         self.command_count = 0
         self.call_stack = set()
+        self.visited = set()
+        self.ctx = 0
         if offset <= 0:
-            self.add_comment(lst, 0, "empty script offset given")
+            self.add_comment(0, "empty script offset given")
         else:
-            self.convert(rom, offset, 0, lst, 0)
-        lst.append(Factory.empty_event_command())
-        return lst
+            self.convert(rom, offset, 0, 0)
+        self.remove_unused_labels()
+        self.list.append(Factory.empty_event_command())
+        return self.list
 
-    def _item(self, item):
-        return 0 < item < len(self.item_names) and self.item_names[item] != ''
+    def end_script(self, indent):
+        if indent > 0 or self.ctx != 0:
+            self.cmd(115, indent, [])  # exit event processing
+        return R_END
 
-    def convert(self, rom, offset, indent, lst, depth):
+    def call(self, rom, target, indent, depth):
+        """inlines the script at target like a "call", returns the result of the called script"""
+        if target < 0 or target in self.call_stack:
+            self.add_comment(indent, "recursive call %s -- skipped" % h8(target + 0x08000000))
+            return R_RETURN
+        saved = self.ctx
+        self.ctx_count += 1
+        c = self.ctx_count
+        self.ctx = c
+        self.call_indent[c] = indent
+        self.call_stack.add(target)
+        r = self.convert(rom, target, indent, depth + 1)
+        self.call_stack.discard(target)
+        self.ctx = saved
+        if c in self.used_return_labels:
+            self.cmd(118, indent, ["return/%d" % c])
+            return R_RETURN
+        return r
+
+    def std_script(self, rom, std, indent):
+        """callstd / gotostd"""
+        rse = self.engine.engine == ENGINE_RSE
+        if std in (0, 1):  # STD_OBTAIN_ITEM (giveitem), STD_FIND_ITEM (finditem)
+            item = self.special_vars.get(0x8000, 0)
+            amount = self.special_vars.get(0x8001, 1)
+            s = self.item(item)
+            if s is None:
+                self.add_comment(indent, "%s item %s amount %s" % ("finditem" if std == 1 else "giveitem",
+                                                                   h4(item), h4(amount)))
+                return
+            function = "pbItemBall" if std == 1 else "pbReceiveItem"
+            call = "%s(%s, %d)" % (function, s, amount) if amount > 1 else "%s(%s)" % (function, s)
+            flag = self.event_flag()
+            if std == 1 and flag_switch(flag):
+                # item ball: hidden after it was picked up
+                self.cmd(111, indent, [12, call])
+                self.add_switch(indent + 1, flag, True)
+                self.cmd(0, indent + 1, [])
+                self.cmd(412, indent, [])
+            else:
+                self.set_result(indent, call + " ? 1 : 0")
+        elif std in (2, 3, 4, 6):  # MSGBOX_NPC, MSGBOX_SIGN, MSGBOX_DEFAULT, MSGBOX_AUTOCLOSE
+            pass
+        elif std == 5:  # MSGBOX_YESNO
+            self.add_choices(indent, VAR_RESULT)
+        elif std == 7:
+            self.add_comment(indent, "givedecoration %s" % h4(self.special_vars.get(0x8000, 0)))
+        elif std == 9 and not rse:  # STD_RECEIVED_ITEM: the item was added before (additem)
+            pass
+        else:
+            self.add_comment(indent, "callstd %d" % std)
+
+    def warp(self, group, num, warp, x, y, fade):
+        key = (group, num)
+        if key not in self.context.maps:
+            return None
+        warps = self.context.warps.get(key, [])
+        if warp != 0xFF and 0 <= warp < len(warps):
+            x, y = warps[warp]
+        if x < 0 or y < 0:
+            return None
+        return [0, self.context.maps[key], x, y, 0, 0 if fade else 1]
+
+    def add_move_route(self, rom, indent, local_id, movement, description):
+        c = self.character(local_id)
+        if c is None or movement < 0:
+            self.add_comment(indent, description)
+            return
+        route = Factory.move_route(False, False)
+        commands = []
+        pos = movement
+        while pos < rom.n and len(commands) < 256:
+            b = rom.read8(pos)
+            pos += 1
+            kind, d = None, 0
+            for first, last, k in self.movements:
+                if first <= b <= last:
+                    kind, d = k, (b - first) % 4
+                    if k == "delay":
+                        d = b - first
+                    break
+            if kind == "end":
+                break
+            if kind == "face":
+                commands.append(Factory.move_command(_RM_TURN[d], []))
+            elif kind == "walk":
+                commands.append(Factory.move_command(_RM_MOVE[d], []))
+            elif kind in ("jump", "jump2"):
+                n = 2 if kind == "jump2" else 1
+                commands.append(Factory.move_command(14, [_DX[d] * n, _DY[d] * n]))
+            elif kind == "jump0":
+                commands.append(Factory.move_command(_RM_TURN[d], []))
+                commands.append(Factory.move_command(14, [0, 0]))
+            elif kind == "delay":
+                commands.append(Factory.move_command(15, [frames_to_wait(_DELAY_FRAMES[d])]))
+            elif kind == "face_player":
+                commands.append(Factory.move_command(25, []))
+            elif kind == "face_away":
+                commands.append(Factory.move_command(26, []))
+            elif kind == "lock":
+                commands.append(Factory.move_command(35, []))
+            elif kind == "unlock":
+                commands.append(Factory.move_command(36, []))
+            elif kind == "invisible":
+                commands.append(Factory.move_command(42, [0]))
+            elif kind == "visible":
+                commands.append(Factory.move_command(42, [255]))
+            elif kind == "exclaim":
+                commands.append(Factory.move_command(45, ["pbExclaim(self)"]))
+            else:
+                commands.append(Factory.move_command(45, ["# movement action %s" % h2(b)]))
+        route["@list"] = commands + route["@list"]
+        self.cmd(209, indent, [c, route])
+        for m in commands:
+            self.cmd(509, indent, [m])
+
+    def add_turn(self, indent, character, turn_code):
+        route = Factory.move_route(False, False)
+        m = Factory.move_command(turn_code, [])
+        route["@list"].insert(0, m)
+        self.cmd(209, indent, [character, route])
+        self.cmd(509, indent, [m])
+
+    def add_audio(self, indent, song, kind, description):
+        """kind: bgm, se, me"""
+        folder, name = self.context.audio.get(song, ("", ""))
+        if folder == "BGM" and kind == "bgm":
+            self.cmd(241, indent, [Factory.audiofile(name, 100, 100)])
+        elif folder == "SE" and kind != "bgm":
+            self.cmd(250, indent, [Factory.audiofile(name, 100, 100)])
+        elif folder == "BGM":
+            self.add_script(indent, 'Audio.%s_play("Audio/BGM/%s", 100, 100)' % (kind, name))
+        else:
+            self.add_comment(indent, description)
+
+    def add_fade(self, indent, mode):
+        # FADE_FROM_BLACK 0, FADE_TO_BLACK 1, FADE_FROM_WHITE 2, FADE_TO_WHITE 3
+        v = [0, -255, 0, 255][mode] if 0 <= mode <= 3 else 0
+        self.cmd(223, indent, [Factory.color_tone(v, v, v, 0, True), 6])
+        self.cmd(106, indent, [6])
+
+    def trainer_battle(self, rom, offset, indent, depth):
+        typ = rom.read8(offset)
+        trainer = rom.read16(offset + 1)
+        local_id = rom.read16(offset + 3)
+        offset += 5
+        if typ in (1, 2):
+            layout = "ttp"
+        elif typ == 3:
+            layout = "t"
+        elif typ in (4, 7):
+            layout = "ttt"
+        elif typ in (6, 8):
+            layout = "tttp"
+        else:
+            layout = "tt"
+        ptrs = []
+        for _ in layout:
+            ptrs.append(rom.read_offset(offset))
+            offset += 4
+        tname = _TRAINER_TYPE_NAMES[typ] if 0 <= typ <= 9 else "type_%d" % typ
+        text = "trainerbattle_%s %s %s" % (tname, h4(trainer), h4(local_id))
+        for p in ptrs:
+            text += " " + h8(p + 0x08000000)
+        if typ > 9 or (typ == 9 and self.engine.engine == ENGINE_RSE):  # Battle Pyramid / Trainer Hill
+            self.add_comment(indent, text)
+            return offset
+
+        trainers = self.context.trainers
+        t = trainers[trainer] if 0 <= trainer < len(trainers) else None
+        flag = TRAINER_FLAGS_START + trainer
+        switch = flag_switch(flag)
+        check = typ not in (5, 7, 9) and switch != 0
+        if switch and not self.trainer_switch and typ not in (5, 7, 9):
+            self.trainer_switch = switch
+        b = indent
+        if check:
+            self.cmd(111, indent, [0, switch, 1])  # not defeated yet
+            b = indent + 1
+        double = typ in (4, 6, 7, 8)
+        if typ not in (3, 9):
+            if t is not None:
+                self.add_script(b, "pbTrainerIntro(:%s)" % t[0])
+            self.add_message(rom, b, ptrs[0])
+        lose = ptrs[0] if typ in (3, 9) else ptrs[1]
+        self.add_comment(b, "LoseText = " + self.message_text(rom, lose))
+        if typ == 9:
+            self.add_comment(b, "Victory text: " + self.message_text(rom, ptrs[1]))
+        if double:
+            self.add_comment(b, "Not enough Pokemon text: " + self.message_text(rom, ptrs[2]))
+            self.add_script(b, 'setBattleRule("double")')
+        if t is None:
+            self.add_comment(b, text + " -- trainer not found")
+        else:
+            battle = "TrainerBattle.start(:%s, %s%s)" % (t[0], ruby_string(t[1]), ", %d" % t[2] if t[2] > 0 else "")
+            self.cmd(111, b, [12, battle])
+            if switch:
+                self.cmd(121, b + 1, [switch, switch, 0])
+            if layout.endswith('p') and ptrs[-1] > 0:
+                self.convert(rom, ptrs[-1], b + 1, depth + 1)
+            self.cmd(0, b + 1, [])
+            self.cmd(412, b, [])
+            if typ not in (3, 9) and not (layout.endswith('p') and ptrs[-1] > 0):
+                self.add_script(b, "pbTrainerEnd")
+        if check:
+            self.cmd(115, b, [])
+            self.cmd(0, b, [])
+            self.cmd(412, indent, [])
+        return offset
+
+    def convert(self, rom, offset, indent, depth):
+        """converts the script at offset, returns R_END, R_RETURN, R_JUMP (to a label) or R_STOP"""
         if depth > MAX_DEPTH:
-            self.add_comment(lst, indent, "script nesting too deep -- stopping here")
-            return False
+            self.add_comment(indent, "script nesting too deep -- stopping here")
+            return R_STOP
+        if not self.enter(offset, indent):
+            return R_JUMP
+        engine = self.engine.engine
         while True:
             self.command_count += 1
             if self.command_count > MAX_COMMANDS:
-                self.add_comment(lst, indent, "script too long -- stopping here")
-                return False
+                self.add_comment(indent, "script too long -- stopping here")
+                return R_STOP
             command_offset = offset
             opcode = rom.read8(offset)
             offset += 1
@@ -3519,45 +3988,12 @@ class ScriptExtractor:
             if cmd is None or offset >= rom.n:
                 text = "unexpected end with byte " + h2(opcode) + " at " + h8(command_offset + 0x08000000)
                 qdebug('"%s"' % text, "map id: ", str(self.map_id), "event id: ", str(self.event_id))
-                self.add_comment(lst, indent, text)
-                return False
+                self.add_comment(indent, text)
+                return R_STOP
             _, name, args = cmd
 
             if args == "*":  # trainerbattle
-                typ = rom.read8(offset)
-                trainer = rom.read16(offset + 1)
-                local_id = rom.read16(offset + 3)
-                offset += 5
-                if typ in (1, 2):
-                    layout = "ttp"
-                elif typ == 3:
-                    layout = "t"
-                elif typ in (4, 7):
-                    layout = "ttt"
-                elif typ in (6, 8):
-                    layout = "tttp"
-                else:
-                    layout = "tt"
-                ptrs = []
-                for _ in layout:
-                    ptrs.append(rom.read_offset(offset))
-                    offset += 4
-                tname = _TRAINER_TYPE_NAMES[typ] if 0 <= typ <= 8 else "type_%d" % typ
-                text = "trainerbattle_%s %s %s" % (tname, h4(trainer), h4(local_id))
-                for p in ptrs:
-                    text += " " + h8(p + 0x08000000)
-                if layout[0] == 't' and typ != 3:
-                    self.add_message(rom, lst, indent, ptrs[0])
-                self.add_comment(lst, indent, text)
-                text_index = 0 if typ == 3 else 1
-                if text_index < len(ptrs) and layout[text_index] == 't':
-                    self.add_message(rom, lst, indent, ptrs[text_index])
-                if layout.endswith('p') and ptrs[-1] > 0 and ptrs[-1] not in self.goto_addresses:
-                    self.goto_addresses.add(ptrs[-1])
-                    lst.append(Factory.event_command(111, indent, [12, "false # script after the first battle: " + h8(ptrs[-1] + 0x08000000)]))
-                    self.convert(rom, ptrs[-1], indent + 1, lst, depth + 1)
-                    lst.append(Factory.event_command(0, indent + 1, []))
-                    lst.append(Factory.event_command(412, indent, []))
+                offset = self.trainer_battle(rom, offset, indent, depth)
                 continue
 
             values = []
@@ -3596,129 +4032,264 @@ class ScriptExtractor:
                     values += [group, num, warp, x, y]
                     text_args.append("map %d.%d warp %d x %d y %d" % (group, num, warp, x, y))
             description = name + ("" if not text_args else " " + " ".join(text_args))
+            v0 = values[0] if values else 0
+            v1 = values[1] if len(values) > 1 else 0
 
             # ---- control flow ----
-            if opcode == 0x02:
-                self.add_comment(lst, indent, "end")
-                if indent > 0:
-                    lst.append(Factory.event_command(115, indent, []))
-                return True
-            if opcode == 0x03:
-                self.add_comment(lst, indent, "return")
-                return False
-            if opcode in (0x0C, 0x0D):
-                self.add_comment(lst, indent, description)
-                return opcode == 0x0D
-            if opcode == 0x04:
-                target = values[0]
-                self.add_comment(lst, indent, description)
-                if target < 0 or target in self.call_stack:
-                    self.add_comment(lst, indent, "recursive call -- skipped")
+            if opcode == 0x02 or opcode == 0x0D:  # end, endram
+                return self.end_script(indent)
+            if opcode == 0x03 or opcode == 0x0C:  # return, returnram
+                if self.ctx == 0:
+                    return self.end_script(indent)
+                if indent > self.call_indent[self.ctx]:
+                    self.cmd(119, indent, ["return/%d" % self.ctx])
+                    self.used_return_labels.add(self.ctx)
+                return R_RETURN
+            if opcode == 0x04:  # call
+                r = self.call(rom, v0, indent, depth)
+                if r != R_RETURN:
+                    return r
+                continue
+            if opcode == 0x05:  # goto
+                if v0 < 0:
+                    self.add_comment(indent, description)
+                    return R_STOP
+                if not self.enter(v0, indent):
+                    return R_JUMP
+                offset = v0
+                continue
+            if opcode in (0x06, 0x07):  # goto_if, call_if
+                if v1 < 0:
+                    self.add_comment(indent, description)
                     continue
-                self.call_stack.add(target)
-                ended = self.convert(rom, target, indent, lst, depth + 1)
-                self.call_stack.discard(target)
-                if ended:
-                    return True
+                self.cmd(111, indent, self.branch_parameters(v0, description))
+                if opcode == 0x06:
+                    self.convert(rom, v1, indent + 1, depth + 1)
+                else:
+                    self.call(rom, v1, indent + 1, depth)
+                self.cmd(0, indent + 1, [])
+                self.cmd(412, indent, [])
                 continue
-            if opcode == 0x05:
-                target = values[0]
-                self.add_comment(lst, indent, description)
-                if target < 0 or target in self.goto_addresses:
-                    self.add_comment(lst, indent, "GOTO INFINITE LOOP -- stopping here")
-                    return False
-                self.goto_addresses.add(target)
-                offset = target
+            if opcode in (0x08, 0x09):  # gotostd, callstd
+                self.std_script(rom, v0, indent)
+                if opcode == 0x08:
+                    return self.end_script(indent)
                 continue
-            if opcode in (0x06, 0x07):
-                condition = values[0]
-                target = values[1]
-                cond = self.condition_text(condition)
-                self.add_comment(lst, indent, description)
-                is_goto = opcode == 0x06
-                if target < 0 or (is_goto and target in self.goto_addresses) or target in self.call_stack:
-                    self.add_comment(lst, indent, "Branch exists -- skipping")
-                    continue
-                if is_goto:
-                    self.goto_addresses.add(target)
-                lst.append(Factory.event_command(111, indent, [12, "false # %s %s %s" % ("goto" if is_goto else "call", h8(target + 0x08000000), "if " + cond)]))
-                if not is_goto:
-                    self.call_stack.add(target)
-                self.convert(rom, target, indent + 1, lst, depth + 1)
-                if not is_goto:
-                    self.call_stack.discard(target)
-                lst.append(Factory.event_command(0, indent + 1, []))
-                lst.append(Factory.event_command(412, indent, []))
+            if opcode in (0x0A, 0x0B):  # gotostd_if, callstd_if
+                self.cmd(111, indent, self.branch_parameters(v0, description))
+                self.std_script(rom, v1, indent + 1)
+                if opcode == 0x0A:
+                    self.cmd(115, indent + 1, [])
+                self.cmd(0, indent + 1, [])
+                self.cmd(412, indent, [])
                 continue
-            if opcode == 0x08:
-                self.add_comment(lst, indent, description)
-                return True
-            if opcode == 0xB9:
-                self.add_comment(lst, indent, description + " -- relative jump, stopping here")
-                return False
+            if opcode == 0xB9:  # vgoto (relative to the mystery event script, can not be followed)
+                self.add_comment(indent, description + " -- relative jump, stopping here")
+                return R_STOP
 
-            # ---- messages and comments ----
-            if opcode == 0x0F:
-                if values[0] == 0 and rom.is_rom_pointer(values[1] & 0xFFFFFFFF):
-                    text = (values[1] & 0xFFFFFFFF) - 0x08000000
-                    self.last_loaded_text = text
-                    self.add_message(rom, lst, indent, text)
+            # ---- messages ----
+            if opcode == 0x0F:  # loadword
+                if v0 == 0 and rom.is_rom_pointer(v1 & 0xFFFFFFFF):  # msgbox: loadword 0, text
+                    self.add_message(rom, indent, (v1 & 0xFFFFFFFF) - 0x08000000)
                 else:
-                    self.add_comment(lst, indent, description)
-            elif opcode in (0x67, 0x9B, 0xDB):
-                if opcode == 0xDB and self.engine.engine != ENGINE_RSE:
-                    self.add_comment(lst, indent, description)
+                    self.add_comment(indent, description)
+            elif opcode in (0x67, 0x9B) or (opcode in (0xDB, 0xDF) and engine == ENGINE_RSE):
+                # message, messageautoscroll, messageinstant, pokenavcall
+                self.add_message(rom, indent, v0)
+            elif opcode in (0x66, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D):
+                # waitmessage, closemessage, lockall, lock, releaseall, release, waitbuttonpress:
+                # done by RPG Maker
+                pass
+            elif opcode == 0x6E:  # yesnobox
+                self.add_choices(indent, VAR_RESULT)
+
+            # ---- flags and variables ----
+            elif opcode in (0x29, 0x2A, 0x61, 0x62):  # setflag, clearflag, settrainerflag, cleartrainerflag
+                flag = v0 if opcode <= 0x2A else TRAINER_FLAGS_START + v0
+                if not self.add_switch(indent, flag, opcode in (0x29, 0x61)):
+                    self.add_comment(indent, description)
+            elif opcode == 0x2B:  # checkflag
+                self.last_compare = ("flag", v0)
+            elif opcode == 0x60:  # checktrainerflag
+                self.last_compare = ("flag", TRAINER_FLAGS_START + v0)
+            elif opcode == 0x21:  # compare_var_to_value
+                self.last_compare = ("var_value", v0, v1)
+            elif opcode == 0x22:  # compare_var_to_var
+                self.last_compare = ("var_var", v0, v1)
+            elif 0x1B <= opcode <= 0x20:  # compare local / pointer
+                self.last_compare = ("other", description)
+                self.add_comment(indent, description)
+            elif 0x16 <= opcode <= 0x1A:  # setvar, addvar, subvar, copyvar, setorcopyvar
+                dest = var_variable(v0)
+                src = var_variable(v1) if opcode in (0x19, 0x1A) else 0
+                if opcode in (0x16, 0x1A):
+                    if src:
+                        self.special_vars.pop(v0, None)
+                    else:
+                        self.special_vars[v0] = v1
+                if opcode == 0x1A and 0x8000 <= v0 <= 0x8002 and self.is_std_item_parameter(rom, offset):
+                    pass  # giveitem / finditem parameters, used by the callstd
+                elif not dest or (opcode == 0x19 and not src):
+                    self.add_comment(indent, description)
                 else:
-                    self.add_message(rom, lst, indent, values[0])
-            elif opcode == 0x09:
-                std = values[0]
-                self.add_comment(lst, indent, description)
-                if std == 5:
-                    self.add_comment(lst, indent, "[Last Text was a YES-NO question]")
-                elif std in (0, 1, 9):
-                    item = self.special_vars.get(0x8000, 0)
-                    amount = self.special_vars.get(0x8001, 1)
-                    self.add_comment(lst, indent, "%s item %s amount %s" % ("finditem" if std == 1 else "giveitem", h4(item), h4(amount)))
-                    if self._item(item):
-                        function = "pbItemBall" if std == 1 else "pbReceiveItem"
-                        if amount > 1:
-                            s = "%s(:%s, %d)" % (function, self.item_names[item], amount)
-                        else:
-                            s = "%s(:%s)" % (function, self.item_names[item])
-                        lst.append(Factory.event_command(355, indent, [s]))
-                elif std == 7:
-                    self.add_comment(lst, indent, "givedecoration %s" % h4(self.special_vars.get(0x8000, 0)))
-            elif opcode in (0x16, 0x1A):
-                self.special_vars[values[0]] = values[1]
-                self.add_comment(lst, indent, description)
-            elif opcode == 0x21:
-                self.last_compare = "var %s ? %s" % (h4(values[0]), h4(values[1]))
-                self.add_comment(lst, indent, description)
-            elif opcode == 0x22:
-                self.last_compare = "var %s ? var %s" % (h4(values[0]), h4(values[1]))
-                self.add_comment(lst, indent, description)
-            elif opcode == 0x2B:
-                self.last_compare = "flag %s" % h4(values[0])
-                self.add_comment(lst, indent, description)
-            elif opcode == 0x60:
-                self.last_compare = "flag trainer %s" % h4(values[0])
-                self.add_comment(lst, indent, description)
-            elif opcode == 0x44:
-                self.add_comment(lst, indent, description)
-                if self._item(values[0]):
-                    lst.append(Factory.event_command(355, indent, ["$bag.add(:%s, %d)" % (self.item_names[values[0]], max(1, values[1]))]))
-            elif opcode == 0x6E:
-                self.last_compare = "YES/NO answer (1 = yes)"
-                self.add_comment(lst, indent, description)
-            elif opcode in (0x6F, 0x70, 0x71):
-                self.last_compare = "multichoice answer"
-                self.add_comment(lst, indent, description)
-            elif opcode in (0x47, 0x46, 0x92, 0x7C, 0xA0, 0x43, 0x8F, 0x26, 0xB3, 0x4D, 0x4E,
-                            0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20):
-                self.last_compare = "result of " + description
-                self.add_comment(lst, indent, description)
+                    op = 1 if opcode == 0x17 else (2 if opcode == 0x18 else 0)
+                    self.cmd(122, indent, [dest, dest, op, 1 if src else 0, src if src else v1])
+            elif opcode == 0x8F:  # random
+                v = var_variable(VAR_RESULT)
+                if var_variable(v0) or v0 == 0:
+                    self.add_comment(indent, description)
+                else:
+                    self.cmd(122, indent, [v, v, 0, 2, 0, v0 - 1])
+            elif opcode == 0x42:  # getplayerxy
+                if var_variable(v0) and var_variable(v1):
+                    self.cmd(122, indent, [var_variable(v0), var_variable(v0), 0, 6, -1, 0])
+                    self.cmd(122, indent, [var_variable(v1), var_variable(v1), 0, 6, -1, 1])
+                else:
+                    self.add_comment(indent, description)
+            elif opcode == 0x28:  # delay
+                self.cmd(106, indent, [frames_to_wait(v0)])
+            elif opcode == 0x25 and v0 == 0x187 and engine == ENGINE_FRLG and rom.read8(offset) == 0x21 \
+                    and rom.read16(offset + 1) == VAR_RESULT and rom.read16(offset + 3) == 2 \
+                    and rom.read8(offset + 5) == 0x06 and rom.read8(offset + 6) == 1:
+                offset += 11  # goto_if_questlog: the quest log is not replayed in Essentials
+            elif opcode == 0x25 and v0 == 0:  # special HealPlayerParty
+                self.add_script(indent, "$player.heal_party")
+
+            # ---- items, money, Pokemon ----
+            elif opcode in (0x44, 0x45, 0x46, 0x47):  # additem, removeitem, checkitemspace, checkitem
+                s = self.item(v0)
+                if s is None or var_variable(v1):
+                    self.add_comment(indent, description)
+                else:
+                    function = {0x44: "$bag.add", 0x45: "$bag.remove", 0x46: "$bag.can_add?", 0x47: "$bag.has?"}[opcode]
+                    self.set_result(indent, "%s(%s, %d) ? 1 : 0" % (function, s, max(1, v1)))
+            elif opcode in (0x90, 0x91):  # addmoney, removemoney
+                self.cmd(125, indent, [0 if opcode == 0x90 else 1, 0, v0])
+            elif opcode == 0x92:  # checkmoney
+                self.set_result(indent, "$player.money >= %d ? 1 : 0" % v0)
+            elif opcode in (0xB4, 0xB5):  # addcoins, removecoins
+                self.add_script(indent, "$player.coins %s %s" % ("+=" if opcode == 0xB4 else "-=",
+                                                                 self.value_expression(v0)))
+            elif opcode == 0xB3 and var_variable(v0):  # checkcoins
+                self.set_result(indent, "$player.coins", v0)
+            elif opcode == 0x86:  # pokemart
+                items = []
+                pos = v0
+                while 0 <= pos < rom.n and len(items) < 100 and rom.read16(pos) != 0:
+                    s = self.item(rom.read16(pos))
+                    if s is not None:
+                        items.append(s)
+                    pos += 2
+                self.add_script(indent, "pbPokemonMart([%s])" % ", ".join(items))
+            elif opcode == 0x79 and self.species(v0) is not None:  # givemon
+                s = self.species(v0)
+                held = self.item(values[2])
+                if held is not None:
+                    self.add_script(indent, "pkmn = Pokemon.new(%s, %d); pkmn.item = %s; pbSet(%d, pbAddPokemon(pkmn) ? 0 : 2)"
+                                    % (s, v1, held, var_variable(VAR_RESULT)))
+                else:
+                    self.set_result(indent, "pbAddPokemon(%s, %d) ? 0 : 2" % (s, v1))
+            elif opcode == 0x7A and self.species(v0) is not None:  # giveegg
+                self.set_result(indent, "pbGenerateEgg(%s) ? 0 : 2" % self.species(v0))
+            elif opcode == 0x7B and self.move(values[2]) is not None:  # setmonmove
+                self.add_script(indent, "$player.party[%d].moves[%d] = Pokemon::Move.new(%s)" % (v0, v1, self.move(values[2])))
+            elif opcode == 0x7C and self.move(v0) is not None:  # checkpartymove
+                self.set_result(indent, "$player.party.index { |p| p.hasMove?(%s) } || 6" % self.move(v0))
+            elif opcode == 0x43:  # getpartysize
+                self.set_result(indent, "$player.party_count")
+            elif opcode == 0xA0:  # checkplayergender
+                self.set_result(indent, "$player.female? ? 1 : 0")
+            elif opcode == 0xB6:  # setwildbattle
+                self.wild_battle = (v0, v1)
+            elif opcode == 0xB7:  # dowildbattle
+                s = self.species(self.wild_battle[0]) if self.wild_battle else None
+                if s is None:
+                    self.add_comment(indent, description)
+                else:
+                    self.add_script(indent, "WildBattle.start(%s, %d)" % (s, self.wild_battle[1]))
+            elif opcode == 0xA1 and self.species(v0) is not None:  # playmoncry
+                self.add_script(indent, "Pokemon.play_cry(%s)" % self.species(v0))
+
+            # ---- string buffers ----
+            elif opcode in (0x7D, 0x7E, 0x7F, 0x80, 0x82, 0x83, 0x85, 0xD4 if engine != ENGINE_RSE else 0xE2) and v0 < 3:
+                expression = None
+                if opcode == 0x7D and self.species(v1) is not None:
+                    expression = "GameData::Species.get(%s).name" % self.species(v1)
+                elif opcode == 0x7E:
+                    expression = "$player.first_pokemon.speciesName"
+                elif opcode == 0x7F:
+                    expression = "$player.party[%s].name" % self.value_expression(v1)
+                elif opcode == 0x80 and self.item(v1) is not None:
+                    expression = "GameData::Item.get(%s).name" % self.item(v1)
+                elif opcode == 0x82 and self.move(v1) is not None:
+                    expression = "GameData::Move.get(%s).name" % self.move(v1)
+                elif opcode == 0x83:
+                    expression = "%s.to_s" % self.value_expression(v1)
+                elif opcode == 0x85:
+                    expression = ruby_string(self.message_text(rom, v1))
+                elif opcode in (0xD4, 0xE2) and self.item(v1) is not None:
+                    expression = "GameData::Item.get(%s).%s" % (self.item(v1), "name" if values[2] == 1 else "name_plural")
+                if expression is None:
+                    self.add_comment(indent, description)
+                else:
+                    v = STR_VARIABLE_BASE + v0
+                    self.add_script(indent, "pbSet(%d, %s)" % (v, expression))
+
+            # ---- objects and movements ----
+            elif opcode == 0x4F or (opcode == 0x50 and (values[2], values[3]) == self.context.map_key):
+                self.add_move_route(rom, indent, v0, v1, description)  # applymovement
+            elif opcode in (0x51, 0x52):  # waitmovement
+                self.cmd(210, indent, [])
+            elif opcode == 0x5A:  # faceplayer
+                self.add_turn(indent, 0, 25)
+            elif opcode == 0x5B and self.character(v0) is not None and v1 in _GBA_DIR:  # turnobject
+                self.add_turn(indent, self.character(v0), _RM_TURN[_GBA_DIR[v1]])
+            elif opcode == 0x57 and self.character_expression(v0) is not None:  # setobjectxy
+                self.add_script(indent, "%s.moveto(%s, %s)" % (self.character_expression(v0), self.value_expression(v1),
+                                                               self.value_expression(values[2])))
+            elif opcode == 0x53 or (opcode == 0x54 and (v1, values[2]) == self.context.map_key):  # removeobject
+                obj = self.context.objects.get(v0)
+                if v0 == VAR_LAST_TALKED:
+                    obj = (0, self.event_flag())
+                if obj is not None and obj[1] != 0 and flag_switch(obj[1]):
+                    self.add_switch(indent, obj[1], True)  # the hidden page of the event
+                elif obj is not None and obj[0] == 0:
+                    self.cmd(116, indent, [])  # erase event
+                elif obj is not None:
+                    self.add_script(indent, "$game_map.events[%d].erase" % obj[0])
+                else:
+                    self.add_comment(indent, description)
+
+            # ---- warps ----
+            elif opcode in (0x39, 0x3A, 0x3B, 0x3D, 0xD1) or (opcode in (0xD7, 0xE0) and engine == ENGINE_RSE):
+                params = self.warp(values[0], values[1], values[2], values[3], values[4], opcode != 0x3A)
+                if params is None:
+                    self.add_comment(indent, description)
+                else:
+                    self.cmd(201, indent, params)
+
+            # ---- audio ----
+            elif opcode in (0x33, 0x36):  # playbgm, fadenewbgm
+                self.add_audio(indent, v0, "bgm", description)
+            elif opcode == 0x2F:  # playse
+                self.add_audio(indent, v0, "se", description)
+            elif opcode == 0x31:  # playfanfare
+                self.add_audio(indent, v0, "me", description)
+            elif opcode == 0x35:  # fadedefaultbgm
+                self.add_script(indent, "$game_map.autoplay")
+            elif opcode == 0x37:  # fadeoutbgm
+                self.cmd(242, indent, [1])
+
+            # ---- screen ----
+            elif opcode == 0x97 or opcode == 0x98 or (opcode == 0xDC and engine == ENGINE_RSE):  # fadescreen
+                self.add_fade(indent, v0)
+            elif opcode == 0xA4 and v0 < len(_WEATHER) and _WEATHER[v0] >= 0:  # setweather
+                self.cmd(236, indent, [_WEATHER[v0], 5, 20])
+            elif opcode == 0xA5:  # doweather (setweather changes the weather directly)
+                pass
+
             else:
-                self.add_comment(lst, indent, description)
+                self.add_comment(indent, description)
 
 
 # =====================================================================
@@ -3776,6 +4347,7 @@ class MapToRXIO:
         self.item_names = []
         self.encounters = []
         self.bgm_names = {}
+        self.context = ScriptContext()  # trainers, move names and audio files are set by the ProjectExporter
         self.progress = None
         self.map_num_transformation = {}
         self.names_already_used = {}
@@ -3847,6 +4419,13 @@ class MapToRXIO:
                 if not names_offset_given:
                     self.names_offset = min(self.names_offset, m.get("name_index", 0))
 
+        self.context.item_names = self.item_names
+        self.context.species_names = self.species_names
+        self.context.maps = self.map_num_transformation
+        for i, group in enumerate(self.map_data):
+            for j, m in enumerate(group):
+                self.context.warps[(i, j)] = [(w["x"], w["y"]) for w in m.get("warp_events", [])]
+
         self.collect_passages()
         self.write_tilesets()
 
@@ -3854,6 +4433,7 @@ class MapToRXIO:
         for i, group in enumerate(self.map_data):
             for j, m in enumerate(group):
                 map_id = self.map_num_transformation[(i, j)]
+                self.context.map_key = (i, j)
                 self.write_map(map_id, m)
                 if self.progress:
                     self.progress(map_id, cnt - 1)
@@ -3869,9 +4449,7 @@ class MapToRXIO:
         self.write_pbs_files()
 
     def _extractor(self):
-        e = ScriptExtractor(self.engine)
-        e.item_names = self.item_names
-        return e
+        return ScriptExtractor(self.engine, self.context)
 
     def write_map(self, mid, m):
         height = m.get("height", 0)
@@ -3926,6 +4504,12 @@ class MapToRXIO:
         event_id = 1
         rom = self.rom
 
+        # GBA local ids of the persons -> RPG Maker event ids (events are numbered warps, signs, triggers, persons)
+        first_person = 1 + len(m.get("warp_events", [])) + len(m.get("signposts", [])) + len(m.get("script_events", []))
+        self.context.objects = {}
+        for i, person in enumerate(m.get("person_events", [])):
+            self.context.objects[person["no"]] = (first_person + i, person["person_id"])
+
         for warp in m.get("warp_events", []):
             while str(event_id) in events:
                 event_id += 1
@@ -3977,6 +4561,11 @@ class MapToRXIO:
             comment = Factory.event_command(108, 0, ["Script Event Offset: %s" % hexs(se["script_offset"])])
             cond = Factory.event_command(108, 0, ["Runs if var 0x%04x == %d" % (se["var_num"], se["var_value"])])
             lst = self._extractor().convert_script_to_rpgmaker_event_list(rom, se["script_offset"], mid, event_id)
+            v = var_variable(se["var_num"])
+            if v:
+                lst[0:0] = [Factory.event_command(111, 0, [1, v, 0, se["var_value"], 5]),
+                            Factory.event_command(115, 1, []), Factory.event_command(0, 1, []),
+                            Factory.event_command(412, 0, [])]
             lst.insert(0, cond)
             lst.insert(0, comment)
             page["@list"] = lst
@@ -4000,17 +4589,36 @@ class MapToRXIO:
             page["@graphic"] = Factory.page_graphic("char%03d" % person["pic_no"], 0, 0, direction, 255, 0, 0)
             if 0x02 <= movement_type <= 0x06:
                 page["@move_type"] = 1
-            lst = self._extractor().convert_script_to_rpgmaker_event_list(rom, person["script_offset"], mid, event_id)
+            extractor = self._extractor()
+            lst = extractor.convert_script_to_rpgmaker_event_list(rom, person["script_offset"], mid, event_id)
             lst.insert(0, Factory.event_command(108, 0, ["Person Script Offset: %s" % hexs(person["script_offset"])]))
             line = 1
-            if person["person_id"] != 0:
-                lst.insert(line, Factory.event_command(108, 0, ["Hidden if flag 0x%04x is set" % person["person_id"]]))
+            flag = person["person_id"]
+            if flag != 0:
+                lst.insert(line, Factory.event_command(108, 0, ["Hidden if flag 0x%04x (switch %d) is set"
+                                                                % (flag, flag_switch(flag))]))
                 line += 1
             if person["trainer"] != 0:
                 lst.insert(line, Factory.event_command(108, 0, ["Trainer: sight range %d" % person["view_radius"]]))
                 line += 1
                 event["@name"] = "Trainer(%d)" % person["view_radius"]
             page["@list"] = lst
+            if person["trainer"] != 0 and extractor.trainer_switch:
+                # Essentials trainer: "Event Touch" while not defeated, "Action Button" afterwards
+                page["@trigger"] = 2
+                beaten = dict(page)
+                beaten["@trigger"] = 0
+                beaten["@condition"] = Factory.page_condition(False, True, False, False, 0, extractor.trainer_switch,
+                                                              1, 1, 0)
+                event["@pages"].append(beaten)
+            if flag != 0 and flag_switch(flag):
+                hidden = Factory.event_page(False, False, False, False, True, 0, 3, 3, 0,
+                                            Factory.page_condition(False, True, False, False, 0, flag_switch(flag),
+                                                                   1, 1, 0),
+                                            [Factory.empty_event_command()],
+                                            Factory.page_graphic("", 0, 0, 2, 255, 0, 0),
+                                            Factory.move_route(True, False))
+                event["@pages"].append(hidden)
             events[str(event_id)] = event
 
         Writer(map_object, self.path + "Map%03d.rxdata" % mid)
@@ -4796,6 +5404,29 @@ class DataExporter:
             n += 1
         return n, parties
 
+    def trainer_battle_ids(self):
+        """trainer id -> (trainer type, name, version) like in trainers.txt (None: no battle)"""
+        rom = self.rom
+        table = self.find_trainers()
+        count, _ = self.count_trainers(table)
+        ids = [None] * max(count, 0)
+        versions = {}
+        for i in range(1, count if table >= 0 else 0):
+            e = table + 0x28 * i
+            c = rom.read8(e + 1)
+            if rom.read8(e + 0x20) == 0 or rom.read_offset(e + 0x24) < 0 or c >= len(self.trainer_types) \
+                    or self.trainer_types[c] == '':
+                continue
+            name = proper_case(qt_trimmed(rom.read_fixed_text(e + 4, 12)))
+            if not name:
+                name = "Trainer"
+            name = name.replace(",", " ")
+            key = self.trainer_types[c] + "," + name
+            version = versions.get(key, 0)
+            versions[key] = version + 1
+            ids[i] = (self.trainer_types[c], name, version)
+        return ids
+
     def find_trainers(self):
         a = self.analysis
         key = ('trainers', a.trainer_class_count, a.trainer_pic_count, a.species_count)
@@ -5389,12 +6020,16 @@ class ProjectExporter:
         converter = MapToRXIO(rom, out + "Data", map_data, tileset_pos_information, map_names)
         converter.engine = a.engine
         converter.species_names = RomAnalysis.species_internal_names(rom, a.species_names, a.species_count)
-        converter.item_names = RomAnalysis.item_internal_names(rom, a.items, a.item_count)
+        data = DataExporter(rom, a)
+        converter.item_names = data.items
+        converter.context.move_names = data.moves
+        converter.context.trainers = data.trainer_battle_ids()
         if options.pbs_files:
             converter.encounters = exporter.export_encounters(rom, a.encounters)
         converter.pbs_path = out + "PBS" + os.sep
         if options.songs and a.song_table >= 0:
             converter.bgm_names = SoundExporter(rom).bgm_names(a.song_table)
+            converter.context.audio = SoundExporter(rom).song_files(a.song_table)
         converter.progress = lambda done, total: report("Writing map %d / %d" % (done, total), done, total)
         converter.write_data_to_rxio_files()
 

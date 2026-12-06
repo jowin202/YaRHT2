@@ -8,6 +8,7 @@
 #include <functional>
 
 #include "ROM/romanalysis.h"
+#include "ROM/scriptextractor.h"
 
 class GBARom;
 
@@ -34,6 +35,8 @@ public:
     int find_dex_entries(int *stride = nullptr);
     int count_dex_entries(int offset, int stride);
     int find_trainers();
+    // trainer id -> battle as in trainers.txt (empty type: no battle)
+    QList<TrainerBattleId> trainer_battle_ids();
     int count_trainers(int offset, int *with_party = nullptr);
     int find_trainer_money();
     int find_move_data();

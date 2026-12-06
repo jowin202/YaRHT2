@@ -186,6 +186,20 @@ void MapToRXIO::write_data_to_rxio_files()
         }
     }
 
+    context.item_names = item_names;
+    context.species_names = species_names;
+    context.maps = map_num_transformation;
+    for (int i = 0; i < map_data.count(); i++)
+    {
+        for (int j = 0; j < map_data.at(i).toArray().count(); j++)
+        {
+            QList<QPair<int,int>> warps;
+            for (const QJsonValue &w : map_data.at(i).toArray().at(j).toObject().value("warp_events").toArray())
+                warps << qMakePair(w.toObject().value("x").toInt(), w.toObject().value("y").toInt());
+            context.warps.insert(qMakePair(i, j), warps);
+        }
+    }
+
     this->collect_passages();
     this->write_tilesets();
 
@@ -199,6 +213,7 @@ void MapToRXIO::write_data_to_rxio_files()
             int map_id = map_num_transformation.value(QPair<int,int>(i,j));
             QJsonObject current_map = map_data.at(i).toArray().at(j).toObject();
 
+            context.map_key = qMakePair(i, j);
             this->write_map(map_id, current_map);
             if (progress) progress(map_id, cnt - map_id_offset());
 
@@ -285,10 +300,19 @@ void MapToRXIO::write_map(int id, QJsonObject map)
     QJsonObject events = map_object.value("@events").toObject();
     int event_id = 1;
 
+    // GBA local ids of the persons -> RPG Maker event ids (events are numbered warps, signs, triggers, persons)
+    int first_person = 1 + map.value("warp_events").toArray().count() + map.value("signposts").toArray().count()
+                       + map.value("script_events").toArray().count();
+    context.objects.clear();
+    QJsonArray person_list = map.value("person_events").toArray();
+    for (int i = 0; i < person_list.count(); i++)
+    {
+        QJsonObject person = person_list.at(i).toObject();
+        context.objects.insert(person.value("no").toInt(), qMakePair(first_person + i, person.value("person_id").toInt()));
+    }
+
     auto new_extractor = [&]() {
-        ScriptExtractor extractor(engine);
-        extractor.set_item_names(item_names);
-        return extractor;
+        return ScriptExtractor(engine, context);
     };
 
     QJsonArray teleporters = map.value("warp_events").toArray();
@@ -409,6 +433,17 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         p2.append(QString("Runs if var 0x%1 == %2").arg(script_event.value("var_num").toInt(),4,16,QChar('0')).arg(script_event.value("var_value").toInt()));
         QJsonObject condition_comment = Factory().create_event_command(108,0,p2);
         list = new_extractor().convert_script_to_rpgmaker_event_list(rom, script_event.value("script_offset").toInt(),id,event_id);
+        int var = ScriptIds::var_variable(script_event.value("var_num").toInt());
+        if (var)
+        {
+            //exit if var != value
+            QJsonArray c;
+            c.append(1); c.append(var); c.append(0); c.append(script_event.value("var_value").toInt()); c.append(5);
+            list.insert(0, Factory().create_event_command(412, 0, QJsonArray()));
+            list.insert(0, Factory().create_event_command(0, 1, QJsonArray()));
+            list.insert(0, Factory().create_event_command(115, 1, QJsonArray()));
+            list.insert(0, Factory().create_event_command(111, 0, c));
+        }
         list.insert(0,condition_comment);
         list.insert(0,comment_event); //first line comment
 
@@ -449,7 +484,8 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         if (movement_type >= 0x02 && movement_type <= 0x06) //wander around
             first_page.insert("@move_type", 1); //random
 
-        QJsonArray list = new_extractor().convert_script_to_rpgmaker_event_list(rom, person.value("script_offset").toInt(),id, event_id);
+        ScriptExtractor extractor = new_extractor();
+        QJsonArray list = extractor.convert_script_to_rpgmaker_event_list(rom, person.value("script_offset").toInt(),id, event_id);
 
 
         QJsonArray p;
@@ -457,10 +493,11 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         QJsonObject comment_event = Factory().create_event_command(108,0,p);
         list.insert(0,comment_event);
         int line = 1;
-        if (person.value("person_id").toInt() != 0)
+        int flag = person.value("person_id").toInt();
+        if (flag != 0)
         {
             QJsonArray f;
-            f.append(QString("Hidden if flag 0x%1 is set").arg(person.value("person_id").toInt(),4,16,QChar('0')));
+            f.append(QString("Hidden if flag 0x%1 (switch %2) is set").arg(flag,4,16,QChar('0')).arg(ScriptIds::flag_switch(flag)));
             list.insert(line++, Factory().create_event_command(108,0,f));
         }
         if (person.value("trainer").toInt() != 0)
@@ -473,7 +510,26 @@ void MapToRXIO::write_map(int id, QJsonObject map)
         first_page.insert("@list", list);
 
         pages.removeAt(0);
+        if (person.value("trainer").toInt() != 0 && extractor.trainer_switch)
+        {
+            // Essentials trainer: "Event Touch" while not defeated, "Action Button" afterwards
+            first_page.insert("@trigger", 2);
+            QJsonObject beaten = first_page;
+            beaten.insert("@trigger", 0);
+            beaten.insert("@condition", Factory().create_page_condition(false, true, false, false, 0, extractor.trainer_switch, 1, 1, 0));
+            pages.insert(0, beaten);
+        }
         pages.insert(0,first_page);
+        if (flag != 0 && ScriptIds::flag_switch(flag))
+        {
+            QJsonArray hidden_list;
+            hidden_list.append(Factory().create_empty_event_command());
+            QJsonObject hidden = Factory().create_event_page(false, false, false, false, true, 0, 3, 3, 0,
+                                                             Factory().create_page_condition(false, true, false, false, 0, ScriptIds::flag_switch(flag), 1, 1, 0),
+                                                             hidden_list, Factory().create_page_graphic("", 0, 0, 2, 255, 0, 0),
+                                                             Factory().create_move_route(true, false));
+            pages.append(hidden);
+        }
         event.insert("@pages", pages);
         events.insert(QString::number(event_id), event);
     }

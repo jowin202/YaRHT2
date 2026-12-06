@@ -449,6 +449,33 @@ int DataExporter::count_trainers(int offset, int *with_party)
     return n;
 }
 
+QList<TrainerBattleId> DataExporter::trainer_battle_ids()
+{
+    int table = find_trainers();
+    int count = count_trainers(table);
+    QList<TrainerBattleId> ids;
+    for (int i = 0; i < count; i++)
+        ids << TrainerBattleId();
+    QMap<QString,int> versions;
+    for (int i = 1; table >= 0 && i < count; i++)
+    {
+        int e = table + 0x28*i;
+        int c = rom->read8bit(e+1);
+        if (rom->read8bit(e+0x20) == 0 || rom->read_offset(e+0x24) < 0 || c >= trainer_types.count() || trainer_types.at(c).isEmpty())
+            continue;
+        QString name = proper_case(rom->readFixedText(e+4, 12).trimmed());
+        if (name.isEmpty()) name = "Trainer";
+        name.replace(",", " ");
+        QString key = trainer_types.at(c) + "," + name;
+        int version = versions.value(key, 0);
+        versions.insert(key, version + 1);
+        ids[i].type = trainer_types.at(c);
+        ids[i].name = name;
+        ids[i].version = version;
+    }
+    return ids;
+}
+
 int DataExporter::find_trainers()
 {
     int best = -1, best_parties = 0;

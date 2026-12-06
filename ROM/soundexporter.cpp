@@ -116,6 +116,19 @@ QMap<int,QString> SoundExporter::bgm_names(int song_table)
     return names;
 }
 
+QMap<int,QPair<QString,QString>> SoundExporter::song_files(int song_table)
+{
+    QMap<int,QPair<QString,QString>> files;
+    int count = count_songs(song_table);
+    for (int i = 0; i < count; i++)
+    {
+        SongInfo info = song_info(song_table, i);
+        if (info.tracks > 0)
+            files.insert(i, qMakePair(QString(info.player == 0 ? "BGM" : "SE"), song_name(i, info.player)));
+    }
+    return files;
+}
+
 QString SoundExporter::song_name(int index, int player)
 {
     return QString(player == 0 ? "song_%1" : "se_%1").arg(index, 3, 10, QChar('0'));

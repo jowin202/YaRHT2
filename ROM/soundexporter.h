@@ -80,6 +80,8 @@ public:
     static QString song_name(int index, int player);
     // song index -> BGM file name (music player 0) without exporting
     QMap<int,QString> bgm_names(int song_table);
+    // song id -> (folder in Audio/, file name) of all exported songs
+    QMap<int,QPair<QString,QString>> song_files(int song_table);
 
 private:
     bool is_ram_pointer(int pos);

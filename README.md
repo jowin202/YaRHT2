@@ -99,9 +99,10 @@ output/
   both tile layers into `map_preview/`. The numbers are the RPG Maker map ids (`Map001_PETALBURG_CITY.png` belongs
   to `Data/Map001.rxdata`). Transparent pixels show the backdrop color like on the GBA (color 0 of the first
   palette of the primary tileset).
-- **Events:** event scripts are converted into comments; messages become "Show Text" commands, conditional
-  jumps become conditional branches with a `false` script condition that has to be adapted by hand. Items
-  (`giveitem`, `finditem`, hidden items) become `pbReceiveItem` / `pbItemBall` calls.
+- **Events:** event scripts are decoded with the command layout of the decompilation projects
+  (`asm/macros/event.inc` of pokefirered / pokeemerald) and converted into RPG Maker XP / Essentials v21 commands.
+  Everything that has no equivalent is kept as a comment with the original command (e.g. `special 0x0187`,
+  `setmetatile`, `multichoice`). See [Event scripts](#event-scripts).
 - **Music:** the MIDI files reference the SoundFont `soundfont_gba.sf2` (bank select + program change). Loops are
   marked with CC #111 for mkxp-z / RPG Maker. Maps play their song automatically.
 - **PBS data:** if the output folder already contains an Essentials project (`PBS/moves.txt` exists), the IDs are
@@ -110,6 +111,51 @@ output/
   folder (sections with the same ID are replaced, everything else is kept).
 - **Names:** species, items, moves etc. use Essentials internal names (`NIDORANfE`, `MRMIME`, `POKEBALL`); names
   that changed after generation III are renamed (`HIJUMPKICK` → `HIGHJUMPKICK`, `STICK` → `LEEK`, ...).
+
+## Event scripts
+
+GBA flags and variables are mapped to fixed RPG Maker switches and variables:
+
+| GBA | RPG Maker |
+|---|---|
+| flag `f` (`0x000`–`0xFFF`, trainer flags `0x500 + trainer`) | switch `1000 + f` |
+| var `0x4000 + k` | variable `1000 + k` |
+| special var `0x8000 + k` (`VAR_RESULT` = `0x800D`) | variable `1300 + k` (`VAR_RESULT` = 1313) |
+| `STR_VAR_1` … `STR_VAR_3` | variables 1400–1402, used as `\v[1400]` in texts |
+
+| GBA command | RPG Maker XP / Essentials |
+|---|---|
+| `message`, `msgbox` (`loadword 0` + `callstd`) | Show Text (`[STR_VAR_n]` → `\v[…]`) |
+| `yesnobox`, `msgbox MSGBOX_YESNO` | Show Choices Yes/No that sets `VAR_RESULT` |
+| `checkflag`, `checktrainerflag`, `compare_var_to_value/var` + `goto_if`/`call_if` | Conditional Branch (switch / variable) |
+| `goto`, `call`, `return`, `end` | inlined; loops and jumps to converted code become Label / Jump to Label, `end` → Exit Event Processing |
+| `setflag`, `clearflag`, `settrainerflag`, `cleartrainerflag` | Control Switches |
+| `setvar`, `addvar`, `subvar`, `copyvar`, `setorcopyvar`, `random`, `getplayerxy` | Control Variables |
+| `applymovement`, `waitmovement`, `faceplayer`, `turnobject` | Set Move Route / Wait for Move's Completion |
+| `setobjectxy`, `removeobject` | `moveto` script / the hide flag switch of the event (or Erase Event) |
+| `warp`, `warpsilent`, `warpdoor`, `warpteleport`, … | Transfer Player |
+| `giveitem`, `finditem`, `additem`, `removeitem`, `checkitem`, `checkitemspace` | `pbReceiveItem`, `pbItemBall`, `$bag.add/remove/has?/can_add?` |
+| `givemon`, `giveegg`, `setmonmove`, `checkpartymove`, `getpartysize`, `checkplayergender` | `pbAddPokemon`, `pbGenerateEgg`, `$player…` scripts |
+| `trainerbattle` | Essentials trainer: `pbTrainerIntro`, intro text, `TrainerBattle.start(:TYPE, "Name")` (same IDs as `trainers.txt`), trainer switch, `pbTrainerEnd` |
+| `setwildbattle` + `dowildbattle` | `WildBattle.start(:SPECIES, level)` |
+| `pokemart` | `pbPokemonMart([...])` |
+| `addmoney`, `removemoney`, `checkmoney`, coin commands | Change Gold, `$player.money` / `$player.coins` |
+| `buffer…name`, `buffernumberstring`, `bufferstring` | `pbSet(1400 + n, …)` |
+| `playbgm`, `fadenewbgm`, `playse`, `playfanfare`, `fadeoutbgm`, `playmoncry` | Play BGM / Play SE / `Audio.me_play`, Fade Out BGM, `Pokemon.play_cry` |
+| `delay`, `fadescreen`, `setweather` | Wait (60 → 20 per second), Change Screen Color Tone, Set Weather Effects |
+| `special HealPlayerParty` | `$player.heal_party` |
+| `lock`, `release`, `waitmessage`, `closemessage`, `waitbuttonpress` | nothing (RPG Maker does this) |
+
+Event pages:
+
+- **Persons** with a hide flag get an extra empty page that is active while the flag switch is ON
+  (`removeobject` and picked up item balls set it).
+- **Trainers** are named `Trainer(<sight range>)` and use "Event Touch" while the trainer switch is OFF; a second
+  page with "Action Button" runs the after-battle text. The lose text is added as a `LoseText = …` comment.
+- **Trigger events** (coord events) exit immediately if their variable has not the required value.
+
+The movement tables differ between FRLG and Ruby/Sapphire/Emerald; movements that have no move route command become
+script comments (`# movement action 0x68`) inside the move route.
 
 ## Project structure (C++)
 

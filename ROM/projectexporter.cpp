@@ -83,12 +83,20 @@ void ProjectExporter::export_maps(const Options &options, Progress progress)
     MapToRXIO converter(rom, output_dir + "Data", map_data, tileset_pos_information, map_names);
     converter.set_engine(analysis.engine);
     converter.set_species_names(RomAnalysis::species_internal_names(rom, analysis.species_names, analysis.species_count));
-    converter.set_item_names(RomAnalysis::item_internal_names(rom, analysis.items, analysis.item_count));
+    {
+        DataExporter data(rom, analysis);
+        converter.set_item_names(data.item_ids());
+        converter.set_move_names(data.move_ids());
+        converter.set_trainers(data.trainer_battle_ids());
+    }
     if (options.pbs_files)
         converter.set_encounters(exporter.export_encounters(rom, analysis.encounters));
     converter.set_pbs_path(output_dir + "PBS" + QDir::separator());
     if (options.songs && analysis.song_table >= 0)
+    {
         converter.set_bgm_names(SoundExporter(rom).bgm_names(analysis.song_table));
+        converter.set_audio_files(SoundExporter(rom).song_files(analysis.song_table));
+    }
     converter.progress = [&](int done, int total) { report(QString("Writing map %1 / %2").arg(done).arg(total), done, total); };
     converter.write_data_to_rxio_files();
 

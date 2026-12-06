@@ -756,6 +756,13 @@ QJsonObject Factory::create_move_command(int code)
     return obj;
 }
 
+QJsonObject Factory::create_move_command(int code, QJsonArray parameters)
+{
+    QJsonObject obj = create_move_command(code);
+    obj.insert("@parameters", parameters);
+    return obj;
+}
+
 QJsonObject Factory::create_move_route(bool repeat, bool skippable)
 {
     QJsonObject obj;

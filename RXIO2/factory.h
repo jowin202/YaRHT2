@@ -62,6 +62,7 @@ public:
 
 
     QJsonObject create_move_command(int code);
+    QJsonObject create_move_command(int code, QJsonArray parameters);
     QJsonObject create_move_route(bool repeat, bool skippable);
 
     QJsonObject create_color_tone(int r, int g, int b, int gray, bool tone);

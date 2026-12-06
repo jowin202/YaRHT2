@@ -12,6 +12,7 @@
 #include <functional>
 
 #include "ROM/romengine.h"
+#include "ROM/scriptextractor.h"
 
 class GBARom;
 
@@ -36,6 +37,10 @@ public:
     void set_encounters(const QJsonArray &encounters) { this->encounters = encounters; }
     // song id -> BGM file name, maps with this music play it automatically
     void set_bgm_names(const QMap<int,QString> &names) { this->bgm_names = names; }
+    // data for the event script conversion (move names, trainers, audio files)
+    void set_move_names(const QStringList &names) { this->context.move_names = names; }
+    void set_trainers(const QList<TrainerBattleId> &trainers) { this->context.trainers = trainers; }
+    void set_audio_files(const QMap<int,QPair<QString,QString>> &files) { this->context.audio = files; }
     // directory for the PBS files (default: <path>/../PBS)
     void set_pbs_path(const QString &path) { this->pbs_path = path; }
 
@@ -94,6 +99,7 @@ private:
     QStringList item_names;
     QJsonArray encounters;
     QMap<int,QString> bgm_names;
+    ScriptContext context;
 
 signals:
 
