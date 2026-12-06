@@ -28,7 +28,6 @@ public:
         bool cries = true;               //WAV
         bool pbs_pokemon = true;         //pokemon.txt
         bool pbs_trainers = true;        //trainers.txt, trainer_types.txt
-        bool replace_pbs = false;        //write them into PBS/ instead of PBS_YaRHT2/
         bool trainer_type_graphics = true; //Graphics/Trainers/<TYPE>.png
         bool map_previews = false;       //map_preview/MapXXX_NAME.png (every map rendered)
     };

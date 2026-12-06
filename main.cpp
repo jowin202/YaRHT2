@@ -30,7 +30,7 @@ int run_cli(const QStringList &arguments)
     parser.addOption({"trainers", "Export trainer graphics."});
     parser.addOption({"audio", "Export songs (MIDI + SoundFont) and cries (WAV)."});
     parser.addOption({"data", "Export pokemon.txt, trainers.txt and trainer_types.txt."});
-    parser.addOption({"replace-pbs", "Write the data PBS files into PBS/ instead of PBS_YaRHT2/."});
+    parser.addOption({"replace-pbs", "Ignored (the PBS files are always merged into PBS/)."});
     parser.addOption({"combined-layers", "Combine bottom and top tile layer (old behaviour)."});
     parser.addOption({"no-scale", "Do not scale sprites 2x."});
     parser.addOption({"rom-names", "Use the names from the ROM as file names instead of Essentials IDs."});
@@ -74,7 +74,6 @@ int run_cli(const QStringList &arguments)
     options.layered_tilesets = !parser.isSet("combined-layers");
     options.scale_sprites = !parser.isSet("no-scale");
     options.essentials_names = !parser.isSet("rom-names");
-    options.replace_pbs = parser.isSet("replace-pbs");
     options.map_previews = parser.isSet("map-preview");
     bool all = !parser.isSet("maps") && !parser.isSet("pokemon") && !parser.isSet("trainers") && !parser.isSet("audio") && !parser.isSet("data");
     QString last;

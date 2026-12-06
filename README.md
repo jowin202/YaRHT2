@@ -53,7 +53,7 @@ Usage: yarht2.py [options] [rom] [output]
   --trainers             Export trainer graphics.
   --audio                Export songs (MIDI + SoundFont) and cries (WAV).
   --data                 Export pokemon.txt, trainers.txt and trainer_types.txt.
-  --replace-pbs          Write the data PBS files into PBS/ instead of PBS_YaRHT2/.
+  --replace-pbs          Ignored (the PBS files are always merged into PBS/).
   --combined-layers      Combine bottom and top tile layer (old behaviour).
   --no-scale             Do not scale sprites 2x.
   --rom-names            Use the names from the ROM as file names instead of Essentials IDs.
@@ -84,9 +84,8 @@ output/
 │   ├── SE/se_XXX.mid              sound effects
 │   └── SE/Cries/<SPECIES>.wav
 ├── soundfont_gba.sf2              the instruments of the ROM, one bank per voice set
-├── PBS/                           encounters.txt, map_connections.txt, map_metadata.txt
-├── PBS_YaRHT2/                    pokemon.txt, trainers.txt, trainer_types.txt
-├── Data_YaRHT2/                   trainers.dat, trainer_types.dat (compiled from PBS_YaRHT2/)
+├── PBS/                           encounters.txt, map_connections.txt, map_metadata.txt,
+│                                  pokemon.txt, trainers.txt, trainer_types.txt
 ├── map_preview/Map001_NAME.png    every map as one image (only with --map-preview)
 └── trainer_classes.txt
 ```
@@ -109,14 +108,15 @@ output/
   marked with CC #111 for mkxp-z / RPG Maker. Maps play their song automatically.
 - **PBS data:** if the output folder already contains an Essentials project (`PBS/moves.txt` exists), the IDs are
   checked against it. Moves, abilities, items and types that are missing in the project are defined from the ROM
-  data and listed in `missing_ids.txt`. With `--replace-pbs` the files are merged into the project's `PBS/`
-  folder (sections with the same ID are replaced, everything else is kept).
+  data and listed in `missing_ids.txt`. The files are always merged into the `PBS/` folder (sections with the
+  same ID are replaced, everything else is kept), so exporting into an existing Essentials project keeps its
+  other data.
 - **Compiled data (`.dat`):** `encounters.txt`, `map_metadata.txt`, `trainer_types.txt` and `trainers.txt` are
   also compiled into the Essentials v21 data files (`Data/encounters.dat`, ...: Ruby Marshal of
   `GameData::Encounter`, `GameData::MapMetadata`, `GameData::TrainerType`, `GameData::Trainer`), with the same
   rules as the Essentials compiler (`PBS/<name>_*.txt` files are included). They are compiled from the PBS files
-  as they are on disk, so with `--replace-pbs` the dats contain the merged data (Essentials' own trainers as
-  well) and are written to `Data/`; otherwise they are written to `Data_YaRHT2/` next to `PBS_YaRHT2/`.
+  as they are on disk (after merging, so in an Essentials project they contain its own trainers as well) and are
+  written to the normal `Data/` folder.
   The dats get the modification time of their PBS files, so Essentials in debug mode still recompiles the PBS
   files itself (it compiles when a PBS file is not older than the newest dat). `pokemon.txt` is not compiled.
   The only difference to Essentials' own output: encounter slots with the same probability and species are

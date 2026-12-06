@@ -842,8 +842,8 @@ DataExporter::Result DataExporter::export_pbs(const QString &pbs_dir, const QStr
                 if (type_id_rom(t) == id) { types_txt += type_section(t, type_chart); break; }
         }
     }
-    // merge: add them to the files of the project, otherwise separate files
-    QString target = merge ? ess : out;
+    // the definitions are written next to the exported files (merged into existing ones)
+    QString target = out;
     if (!target.isEmpty())
     {
         if (!moves_txt.isEmpty()) write_pbs(target + "moves.txt", moves_txt, merge);

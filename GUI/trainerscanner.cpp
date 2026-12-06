@@ -85,7 +85,6 @@ void TrainerScanner::export_trainers()
     options.trainer_type_graphics = ui->check_type_graphics->isChecked();
     options.pbs_trainers = ui->check_pbs_trainers->isChecked();
     options.pbs_pokemon = false;
-    options.replace_pbs = QSettings().value("replace_pbs", false).toBool();
     ProjectExporter exporter(rom.data(), a, output_dir);
     QApplication::setOverrideCursor(Qt::WaitCursor);
     exporter.export_trainers(options);

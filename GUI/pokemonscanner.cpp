@@ -127,7 +127,6 @@ void PokemonScanner::export_pokemon()
     options.icons = ui->check_icons->isChecked();
     options.pbs_pokemon = ui->check_pbs_pokemon->isChecked();
     options.pbs_trainers = false;
-    options.replace_pbs = QSettings().value("replace_pbs", false).toBool();
 
     setEnabled(false);
     ui->progress->setVisible(true);

@@ -205,16 +205,6 @@
         </widget>
        </item>
        <item row="2" column="0" colspan="4">
-        <widget class="QCheckBox" name="check_replace_pbs">
-         <property name="text">
-          <string>Write the data PBS files (pokemon, trainers) directly into PBS/ (replaces the Essentials data, otherwise PBS_YaRHT2/)</string>
-         </property>
-         <property name="checked">
-          <bool>false</bool>
-         </property>
-        </widget>
-       </item>
-       <item row="3" column="0" colspan="4">
         <widget class="QCheckBox" name="check_map_preview">
          <property name="text">
           <string>Also render every map into map_preview/ (PNG)</string>
@@ -224,7 +214,7 @@
          </property>
         </widget>
        </item>
-       <item row="4" column="0" colspan="4">
+       <item row="3" column="0" colspan="4">
         <widget class="QPushButton" name="button_all">
          <property name="text">
           <string>Export everything</string>
@@ -234,7 +224,7 @@
          </property>
         </widget>
        </item>
-       <item row="5" column="0" colspan="4">
+       <item row="4" column="0" colspan="4">
         <widget class="QProgressBar" name="progress">
          <property name="visible">
           <bool>false</bool>

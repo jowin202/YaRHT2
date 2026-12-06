@@ -6365,7 +6365,7 @@ class DataExporter:
                     if self.type_id_rom(t) == mid:
                         types_txt.append(self.type_section(t, type_chart))
                         break
-        target = ess if merge else out
+        target = out  # the definitions are written next to the exported files (merged into existing ones)
         if target:
             for fname, parts in (("moves.txt", moves_txt), ("abilities.txt", abilities_txt),
                                  ("items.txt", items_txt), ("types.txt", types_txt)):
@@ -6528,7 +6528,6 @@ class Options:
         self.cries = True
         self.pbs_pokemon = True
         self.pbs_trainers = True
-        self.replace_pbs = False
         self.trainer_type_graphics = True
         self.map_previews = False  # map_preview/MapXXX_NAME.png (every map rendered)
 
@@ -6674,17 +6673,18 @@ class ProjectExporter:
         if not options.pbs_pokemon and not options.pbs_trainers:
             return ""
         out = self.output_dir
-        pbs = out + ("PBS" if options.replace_pbs else "PBS_YaRHT2") + os.sep
+        # always the normal PBS folder, existing files are merged (same ID replaced, everything else kept)
+        pbs = out + "PBS" + os.sep
         reference = out + "PBS" if os.path.exists(out + "PBS/moves.txt") else ""
         data = DataExporter(self.rom, self.analysis)
-        r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, options.replace_pbs, progress,
+        r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, True, progress,
                             self.lose_texts)
         report = "%d species, %d trainers, %d trainer types written to %s" % (r["species"], r["trainers"], r["trainer_types"], pbs)
         if r["missing"]:
             report += "\n%d IDs were not defined in the Essentials project and were %s (see missing_ids.txt)" % (
-                len(r["missing"]), "added to PBS/" if options.replace_pbs else "defined in " + pbs)
+                len(r["missing"]), "added to PBS/")
         if options.pbs_trainers:
-            dat = out + ("Data" if options.replace_pbs else "Data_YaRHT2")
+            dat = out + "Data"  # always the normal RPG Maker data folder
             messages = self.compile_dat(pbs, dat, ("trainer_types", "trainers"))
             if messages:
                 report += "\n%s%s: %s" % (dat[len(out):], os.sep, ", ".join(messages))
@@ -6735,7 +6735,7 @@ _OPTIONS = [
     (["trainers"], None, "Export trainer graphics."),
     (["audio"], None, "Export songs (MIDI + SoundFont) and cries (WAV)."),
     (["data"], None, "Export pokemon.txt, trainers.txt and\ntrainer_types.txt."),
-    (["replace-pbs"], None, "Write the data PBS files into PBS/ instead of\nPBS_YaRHT2/."),
+    (["replace-pbs"], None, "Ignored (the PBS files are always merged into PBS/)."),
     (["combined-layers"], None, "Combine bottom and top tile layer (old behaviour)."),
     (["no-scale"], None, "Do not scale sprites 2x."),
     (["rom-names"], None, "Use the names from the ROM as file names instead of\nEssentials IDs."),
@@ -6871,7 +6871,6 @@ def run_cli(argv):
     options.layered_tilesets = not is_set("combined-layers")
     options.scale_sprites = not is_set("no-scale")
     options.essentials_names = not is_set("rom-names")
-    options.replace_pbs = is_set("replace-pbs")
     options.map_previews = is_set("map-preview")
     everything = not any(is_set(x) for x in ("maps", "pokemon", "trainers", "audio", "data"))
     last = [None]

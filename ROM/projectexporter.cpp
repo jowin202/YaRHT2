@@ -187,20 +187,21 @@ void ProjectExporter::export_pokemon(const Options &options, Progress progress)
 QString ProjectExporter::export_data(const Options &options, Progress progress)
 {
     if (!options.pbs_pokemon && !options.pbs_trainers) return QString();
-    QString pbs = output_dir + (options.replace_pbs ? "PBS" : "PBS_YaRHT2") + QDir::separator();
+    // always the normal PBS folder, existing files are merged (same ID replaced, everything else kept)
+    QString pbs = output_dir + "PBS" + QDir::separator();
     // an Essentials project in the output folder is used to check the IDs
     QString reference = QFile::exists(output_dir + "PBS/moves.txt") ? output_dir + "PBS" : QString();
     DataExporter data(rom, analysis);
-    DataExporter::Result r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, options.replace_pbs, progress,
+    DataExporter::Result r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, true, progress,
                                              lose_texts);
     QString report = QString("%1 species, %2 trainers, %3 trainer types written to %4")
                          .arg(r.species).arg(r.trainers).arg(r.trainer_types).arg(pbs);
     if (!r.missing.isEmpty())
         report += QString("\n%1 IDs were not defined in the Essentials project and were %2 (see missing_ids.txt)")
-                      .arg(r.missing.count()).arg(options.replace_pbs ? "added to PBS/" : "defined in " + pbs);
+                      .arg(r.missing.count()).arg("added to PBS/");
     if (options.pbs_trainers)
     {
-        QString dat = output_dir + (options.replace_pbs ? "Data" : "Data_YaRHT2");
+        QString dat = output_dir + "Data"; //always the normal RPG Maker data folder
         QStringList messages = compile_dat(pbs, dat, {"trainer_types", "trainers"});
         if (!messages.isEmpty())
             report += QString("\n%1%2: %3").arg(dat.mid(output_dir.length())).arg(QDir::separator()).arg(messages.join(", "));
