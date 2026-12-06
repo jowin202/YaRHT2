@@ -72,6 +72,7 @@ output/
 │   ├── MapInfos.rxdata            map tree (maps with the same name are grouped)
 │   ├── Tilesets.rxdata            passability, priorities and terrain tags
 │   ├── map_connections.dat
+│   ├── encounters.dat, map_metadata.dat   compiled from PBS/ (Essentials format)
 │   └── Actors.rxdata ...          empty placeholders, existing files are never overwritten
 ├── Graphics/
 │   ├── Tilesets/                  one tileset per primary/secondary combination
@@ -85,6 +86,7 @@ output/
 ├── soundfont_gba.sf2              the instruments of the ROM, one bank per voice set
 ├── PBS/                           encounters.txt, map_connections.txt, map_metadata.txt
 ├── PBS_YaRHT2/                    pokemon.txt, trainers.txt, trainer_types.txt
+├── Data_YaRHT2/                   trainers.dat, trainer_types.dat (compiled from PBS_YaRHT2/)
 ├── map_preview/Map001_NAME.png    every map as one image (only with --map-preview)
 └── trainer_classes.txt
 ```
@@ -109,6 +111,18 @@ output/
   checked against it. Moves, abilities, items and types that are missing in the project are defined from the ROM
   data and listed in `missing_ids.txt`. With `--replace-pbs` the files are merged into the project's `PBS/`
   folder (sections with the same ID are replaced, everything else is kept).
+- **Compiled data (`.dat`):** `encounters.txt`, `map_metadata.txt`, `trainer_types.txt` and `trainers.txt` are
+  also compiled into the Essentials v21 data files (`Data/encounters.dat`, ...: Ruby Marshal of
+  `GameData::Encounter`, `GameData::MapMetadata`, `GameData::TrainerType`, `GameData::Trainer`), with the same
+  rules as the Essentials compiler (`PBS/<name>_*.txt` files are included). They are compiled from the PBS files
+  as they are on disk, so with `--replace-pbs` the dats contain the merged data (Essentials' own trainers as
+  well) and are written to `Data/`; otherwise they are written to `Data_YaRHT2/` next to `PBS_YaRHT2/`.
+  The dats get the modification time of their PBS files, so Essentials in debug mode still recompiles the PBS
+  files itself (it compiles when a PBS file is not older than the newest dat). `pokemon.txt` is not compiled.
+  The only difference to Essentials' own output: encounter slots with the same probability and species are
+  kept in file order (Ruby's sort is not stable, its order depends on the platform).
+- **LoseText:** the text a trainer says after losing is taken from the trainer's first `trainerbattle` script
+  and written as `LoseText` into `trainers.txt` (only when maps and data are exported together).
 - **Names:** species, items, moves etc. use Essentials internal names (`NIDORANfE`, `MRMIME`, `POKEBALL`); names
   that changed after generation III are renamed (`HIJUMPKICK` → `HIGHJUMPKICK`, `STICK` → `LEEK`, ...).
 
@@ -151,7 +165,8 @@ Event pages:
 - **Persons** with a hide flag get an extra empty page that is active while the flag switch is ON
   (`removeobject` and picked up item balls set it).
 - **Trainers** are named `Trainer(<sight range>)` and use "Event Touch" while the trainer switch is OFF; a second
-  page with "Action Button" runs the after-battle text. The lose text is added as a `LoseText = …` comment.
+  page with "Action Button" runs the after-battle text. The lose text is added as a `LoseText = …` comment and
+  written into `trainers.txt`.
 - **Trigger events** (coord events) exit immediately if their variable has not the required value.
 
 The movement tables differ between FRLG and Ruby/Sapphire/Emerald; movements that have no move route command become

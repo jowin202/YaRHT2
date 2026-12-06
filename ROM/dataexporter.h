@@ -63,7 +63,11 @@ public:
     // appended, everything else kept) instead of overwritten
     Result export_pbs(const QString &pbs_dir, const QString &essentials_pbs,
                       bool pokemon, bool trainers, bool merge = false,
-                      std::function<void(const QString&,int,int)> progress = nullptr);
+                      std::function<void(const QString&,int,int)> progress = nullptr,
+                      const QMap<int,QString> &lose_texts = QMap<int,QString>());
+
+    // one line text for a PBS value
+    static QString pbs_text(const QString &text);
 
     // PBS sections ([ID] blocks) of a file content
     struct Section { QString id; QStringList lines; };

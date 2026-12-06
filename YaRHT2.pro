@@ -21,6 +21,7 @@ SOURCES += \
     GUI/pokemonscanner.cpp \
     GUI/trainerscanner.cpp \
     ROM/dataexporter.cpp \
+    ROM/datcompiler.cpp \
     ROM/gbaimage.cpp \
     ROM/gbapalette.cpp \
     ROM/gbarom.cpp \
@@ -51,6 +52,7 @@ HEADERS += \
     GUI/pokemonscanner.h \
     GUI/trainerscanner.h \
     ROM/dataexporter.h \
+    ROM/datcompiler.h \
     ROM/gbaimage.h \
     ROM/gbapalette.h \
     ROM/gbarom.h \

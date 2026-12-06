@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QMap>
 #include <QPair>
+#include <QSharedPointer>
 #include <QStringList>
 
 #include "ROM/romengine.h"
@@ -47,6 +48,8 @@ struct ScriptContext
     QMap<int, QPair<QString,QString>> audio; // song id -> (folder in Audio/, file name)
     QPair<int,int> map_key = qMakePair(-1, -1); // current map
     QMap<int, QPair<int,int>> objects; // local id -> (event id, flag)
+    // trainer id -> text of the first trainerbattle (collected, shared by all copies of the context)
+    QSharedPointer<QMap<int, QString>> lose_texts = QSharedPointer<QMap<int, QString>>::create();
 };
 
 /*

@@ -41,6 +41,8 @@ public:
     void set_move_names(const QStringList &names) { this->context.move_names = names; }
     void set_trainers(const QList<TrainerBattleId> &trainers) { this->context.trainers = trainers; }
     void set_audio_files(const QMap<int,QPair<QString,QString>> &files) { this->context.audio = files; }
+    // trainer id -> lose text of the converted trainer battles
+    QMap<int,QString> lose_texts() const { return *context.lose_texts; }
     // directory for the PBS files (default: <path>/../PBS)
     void set_pbs_path(const QString &path) { this->pbs_path = path; }
 

@@ -629,7 +629,10 @@ int ScriptExtractor::trainer_battle(GBARom *rom, int offset, int indent, int dep
         add_message(rom, b, ptrs.at(0));
     }
     int lose = (type == 3 || type == 9) ? ptrs.at(0) : ptrs.at(1);
-    add_comment(b, "LoseText = " + message_text(rom, lose));
+    QString lose_text = message_text(rom, lose);
+    add_comment(b, "LoseText = " + lose_text);
+    if (!t.type.isEmpty() && context.lose_texts && !context.lose_texts->contains(trainer))
+        context.lose_texts->insert(trainer, lose_text);
     if (type == 9)
         add_comment(b, "Victory text: " + message_text(rom, ptrs.at(1)));
     if (double_battle)

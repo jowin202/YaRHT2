@@ -1,7 +1,9 @@
 #ifndef PROJECTEXPORTER_H
 #define PROJECTEXPORTER_H
 
+#include <QMap>
 #include <QString>
+#include <QStringList>
 #include <functional>
 #include "ROM/romanalysis.h"
 
@@ -52,8 +54,12 @@ public:
     RomAnalysis analysis;
 
 private:
+    // compiles PBS files into Essentials .dat files, returns the messages
+    QStringList compile_dat(const QString &pbs_dir, const QString &data_dir, const QStringList &bases);
+
     GBARom *rom;
     QString output_dir;
+    QMap<int,QString> lose_texts; // trainer id -> lose text, collected by export_maps
 };
 
 #endif // PROJECTEXPORTER_H

@@ -543,7 +543,8 @@ QMap<QString,int> DataExporter::trainer_type_pics()
 
 DataExporter::Result DataExporter::export_pbs(const QString &pbs_dir, const QString &essentials_pbs,
                                               bool pokemon, bool trainers, bool merge,
-                                              std::function<void(const QString&,int,int)> progress)
+                                              std::function<void(const QString&,int,int)> progress,
+                                              const QMap<int,QString> &lose_texts)
 {
     Result result;
     QString out = pbs_dir;
@@ -783,6 +784,7 @@ DataExporter::Result DataExporter::export_pbs(const QString &pbs_dir, const QStr
                     if (!it.isEmpty()) bag << it;
                 }
                 if (!bag.isEmpty()) s << "Items = " << bag.join(",") << "\n";
+                if (lose_texts.contains(i)) s << "LoseText = " << pbs_text(lose_texts.value(i)) << "\n";
 
                 int flags = rom->read8bit(e);
                 int mon_size = (flags & 1) ? 16 : 8; //F_TRAINER_PARTY_CUSTOM_MOVESET
@@ -996,6 +998,13 @@ QString DataExporter::item_section(int item)
 // PBS files
 // =====================================================================
 
+QString DataExporter::pbs_text(const QString &text)
+{
+    QString t = text;
+    t.remove('#'); //"#" starts a comment in PBS files
+    return t.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts).join(' ').trimmed();
+}
+
 QList<DataExporter::Section> DataExporter::parse_pbs(const QString &content, QStringList *header)
 {
     QList<Section> sections;
@@ -1009,8 +1018,15 @@ QList<DataExporter::Section> DataExporter::parse_pbs(const QString &content, QSt
         QRegularExpressionMatch m = re.match(line);
         if (m.hasMatch())
         {
-            if (sections.isEmpty() && header) *header = pending;
-            else if (!sections.isEmpty() && !pending.isEmpty() && !pending.first().startsWith("#---"))
+            if (sections.isEmpty())
+            {
+                //header: the comments before the first "#---" line
+                int k = 0;
+                while (k < pending.count() && !pending.at(k).startsWith("#---")) k++;
+                if (header) *header = pending.mid(0, k);
+                pending = pending.mid(k);
+            }
+            else if (!pending.isEmpty() && !pending.first().startsWith("#---"))
                 sections.last().lines << pending.takeFirst(); //trailing comment of the previous section
             sections << Section{m.captured(1), pending};
             sections.last().lines << line;

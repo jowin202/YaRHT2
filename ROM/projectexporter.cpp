@@ -8,8 +8,10 @@
 #include "ROM/trainerexporter.h"
 #include "ROM/soundexporter.h"
 #include "ROM/dataexporter.h"
+#include "ROM/datcompiler.h"
 #include "RXIO2/writer.h"
 
+#include <QDebug>
 #include <QDir>
 #include <QImage>
 #include <QFile>
@@ -99,6 +101,13 @@ void ProjectExporter::export_maps(const Options &options, Progress progress)
     }
     converter.progress = [&](int done, int total) { report(QString("Writing map %1 / %2").arg(done).arg(total), done, total); };
     converter.write_data_to_rxio_files();
+    lose_texts = converter.lose_texts();
+    if (options.pbs_files)
+    {
+        for (const QString &m : compile_dat(output_dir + "PBS", output_dir + "Data", {"encounters", "map_metadata"}))
+            if (m.contains("not written"))
+                qDebug().noquote() << m;
+    }
 
     if (options.map_previews)
     {
@@ -182,13 +191,36 @@ QString ProjectExporter::export_data(const Options &options, Progress progress)
     // an Essentials project in the output folder is used to check the IDs
     QString reference = QFile::exists(output_dir + "PBS/moves.txt") ? output_dir + "PBS" : QString();
     DataExporter data(rom, analysis);
-    DataExporter::Result r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, options.replace_pbs, progress);
+    DataExporter::Result r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, options.replace_pbs, progress,
+                                             lose_texts);
     QString report = QString("%1 species, %2 trainers, %3 trainer types written to %4")
                          .arg(r.species).arg(r.trainers).arg(r.trainer_types).arg(pbs);
     if (!r.missing.isEmpty())
         report += QString("\n%1 IDs were not defined in the Essentials project and were %2 (see missing_ids.txt)")
                       .arg(r.missing.count()).arg(options.replace_pbs ? "added to PBS/" : "defined in " + pbs);
+    if (options.pbs_trainers)
+    {
+        QString dat = output_dir + (options.replace_pbs ? "Data" : "Data_YaRHT2");
+        QStringList messages = compile_dat(pbs, dat, {"trainer_types", "trainers"});
+        if (!messages.isEmpty())
+            report += QString("\n%1%2: %3").arg(dat.mid(output_dir.length())).arg(QDir::separator()).arg(messages.join(", "));
+    }
     return report;
+}
+
+QStringList ProjectExporter::compile_dat(const QString &pbs_dir, const QString &data_dir, const QStringList &bases)
+{
+    QStringList messages;
+    for (const QString &base : bases)
+    {
+        QString error;
+        int n = DatCompiler::compile(pbs_dir, data_dir, base, &error);
+        if (n < 0)
+            messages << error;
+        else if (n > 0)
+            messages << QString("%1.dat: %2 entries").arg(base).arg(n);
+    }
+    return messages;
 }
 
 void ProjectExporter::export_audio(const Options &options, Progress progress)

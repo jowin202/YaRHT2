@@ -3544,6 +3544,7 @@ class ScriptContext:
         self.audio = {}           # song id -> (folder, file name)
         self.map_key = (-1, -1)   # current map
         self.objects = {}         # local id -> (event id, flag)
+        self.lose_texts = {}      # trainer id -> text of the first trainerbattle (collected)
 
 
 class ScriptExtractor:
@@ -3955,7 +3956,10 @@ class ScriptExtractor:
                 self.add_script(b, "pbTrainerIntro(:%s)" % t[0])
             self.add_message(rom, b, ptrs[0])
         lose = ptrs[0] if typ in (3, 9) else ptrs[1]
-        self.add_comment(b, "LoseText = " + self.message_text(rom, lose))
+        lose_text = self.message_text(rom, lose)
+        self.add_comment(b, "LoseText = " + lose_text)
+        if t is not None and trainer not in self.context.lose_texts:
+            self.context.lose_texts[trainer] = lose_text
         if typ == 9:
             self.add_comment(b, "Victory text: " + self.message_text(rom, ptrs[1]))
         if double:
@@ -4959,7 +4963,12 @@ def parse_pbs(content):
         m = _PBS_SECTION_RE.match(line)
         if m:
             if not sections:
-                header = list(pending)
+                # header: the comments before the first "#---" line
+                k = 0
+                while k < len(pending) and not pending[k].startswith("#---"):
+                    k += 1
+                header = pending[:k]
+                pending = pending[k:]
             elif pending and not pending[0].startswith("#---"):
                 sections[-1][1].append(pending.pop(0))
             sections.append((m.group(1), list(pending) + [line]))
@@ -4975,6 +4984,11 @@ def parse_pbs(content):
     if not sections:
         header = pending
     return sections, header
+
+
+def pbs_text(text):
+    """one line text for a PBS value ("#" starts a comment in PBS files)"""
+    return qt_trimmed(' '.join(text.replace('#', '').split()))
 
 
 def write_pbs(path, content, merge):
@@ -5015,6 +5029,553 @@ def write_pbs(path, content, merge):
             if qt_trimmed(l) != '':
                 out.append(l + "\n")
     write_text(path, ''.join(out))
+
+
+# =====================================================================
+# Essentials compiled data (Data/*.dat) from PBS files
+#
+# Compiles encounters.txt, trainer_types.txt, trainers.txt and map_metadata.txt
+# like the Essentials v21 compiler (Compiler.compile_* ) and writes the result
+# with Ruby Marshal: a Hash id => GameData::X object.
+# =====================================================================
+
+class RSym(str):
+    """Ruby Symbol"""
+    __slots__ = ()
+
+
+class RObj:
+    """Ruby object: class name and instance variables in order"""
+    __slots__ = ('cls', 'ivars')
+
+    def __init__(self, cls, ivars):
+        self.cls = cls
+        self.ivars = ivars
+
+
+class MarshalDumper:
+    """Ruby Marshal 4.8 of None, bool, int, str, RSym, list/tuple (Array), dict (Hash) and RObj"""
+
+    def __init__(self):
+        self.buf = bytearray(b'\x04\x08')
+        self.symbols = {}
+
+    def long(self, n):
+        if n == 0:
+            self.buf.append(0)
+        elif 0 < n < 123:
+            self.buf.append(n + 5)
+        elif -124 < n < 0:
+            self.buf.append((n - 5) & 0xFF)
+        else:
+            out = bytearray()
+            for i in range(1, 5):
+                out.append(n & 0xFF)
+                n >>= 8
+                if n == 0:
+                    self.buf.append(i)
+                    break
+                if n == -1:
+                    self.buf.append(256 - i)
+                    break
+            self.buf += out
+
+    def symbol(self, s):
+        if s in self.symbols:
+            self.buf.append(ord(';'))
+            self.long(self.symbols[s])
+        else:
+            self.symbols[s] = len(self.symbols)
+            b = s.encode('utf-8')
+            self.buf.append(ord(':'))
+            self.long(len(b))
+            self.buf += b
+
+    def dump(self, v):
+        if v is None:
+            self.buf.append(ord('0'))
+        elif v is True:
+            self.buf.append(ord('T'))
+        elif v is False:
+            self.buf.append(ord('F'))
+        elif isinstance(v, int):
+            self.buf.append(ord('i'))
+            self.long(v)
+        elif isinstance(v, RSym):
+            self.symbol(str(v))
+        elif isinstance(v, str):
+            b = v.encode('utf-8')
+            self.buf += b'I"'
+            self.long(len(b))
+            self.buf += b
+            self.long(1)
+            self.symbol("E")
+            self.buf.append(ord('T'))
+        elif isinstance(v, (list, tuple)):
+            self.buf.append(ord('['))
+            self.long(len(v))
+            for x in v:
+                self.dump(x)
+        elif isinstance(v, dict):
+            self.buf.append(ord('{'))
+            self.long(len(v))
+            for k, x in v.items():
+                self.dump(k)
+                self.dump(x)
+        elif isinstance(v, RObj):
+            self.buf.append(ord('o'))
+            self.symbol(v.cls)
+            self.long(len(v.ivars))
+            for k, x in v.ivars:
+                self.symbol("@" + k)
+                self.dump(x)
+        return self
+
+
+def marshal_dump(value):
+    return bytes(MarshalDumper().dump(value).buf)
+
+
+class PBSCompileError(Exception):
+    pass
+
+
+_RB_SPACE = ' \t\r\n\f\v'
+_PBS_COMMENT_RE = re.compile(r'[ \t\r\n\f\v]*#.*')
+_PBS_PROPERTY_RE = re.compile(r'^[ \t\r\n\f\v]*(\w+)[ \t\r\n\f\v]*=[ \t\r\n\f\v]*(.*)$', re.ASCII)
+_PBS_SECTION_LINE_RE = re.compile(r'^[ \t\r\n\f\v]*\[[ \t\r\n\f\v]*(.*)[ \t\r\n\f\v]*\][ \t\r\n\f\v]*$')
+_PBS_SECTION_LINE_RE1 = re.compile(r'^[ \t\r\n\f\v]*\[[ \t\r\n\f\v]*(.+)[ \t\r\n\f\v]*\][ \t\r\n\f\v]*$')
+_PBS_MAP_LINE_RE = re.compile(r'^\[[ \t\r\n\f\v]*(.+)[ \t\r\n\f\v]*\]$')
+_PBS_NAME_RE = re.compile(r'^(?![0-9])\w+$', re.ASCII)
+_PBS_STAT_IDS = (("HP", 0), ("ATTACK", 1), ("DEFENSE", 2), ("SPECIAL_ATTACK", 4), ("SPECIAL_DEFENSE", 5),
+                 ("SPEED", 3))  # GameData::Stat.each_main with pbs_order
+_ENCOUNTER_TRIGGER_CHANCES = {}
+for _t, _c in (("Land", 21), ("Cave", 5), ("Water", 2)):
+    for _s in ("", "Day", "Night", "Morning", "Afternoon", "Evening"):
+        _ENCOUNTER_TRIGGER_CHANCES[_t + _s] = _c
+_ENCOUNTER_TRIGGER_CHANCES.update({"PokeRadar": 20, "OldRod": 0, "GoodRod": 0, "SuperRod": 0, "RockSmash": 50,
+                                   "HeadbuttLow": 0, "HeadbuttHigh": 0, "BugContest": 21})
+_GENDER_TRAINER_TYPE = {"Male": 0, "male": 0, "M": 0, "m": 0, "0": 0, "Female": 1, "female": 1, "F": 1, "f": 1,
+                        "1": 1, "Unknown": 2, "unknown": 2, "Other": 2, "other": 2, "Mixed": 2, "mixed": 2,
+                        "X": 2, "x": 2, "2": 2}
+_GENDER_POKEMON = {"M": 0, "m": 0, "Male": 0, "male": 0, "0": 0, "F": 1, "f": 1, "Female": 1, "female": 1, "1": 1}
+
+# [hash key, schema, enumeration] like GameData::X::SCHEMA (a string enumeration is a GameData class)
+TRAINER_TYPE_SCHEMA = [
+    ("SectionName", "id", "m", None), ("Name", "real_name", "s", None),
+    ("Gender", "gender", "e", _GENDER_TRAINER_TYPE), ("BaseMoney", "base_money", "u", None),
+    ("SkillLevel", "skill_level", "u", None), ("Flags", "flags", "*s", None),
+    ("IntroBGM", "intro_BGM", "s", None), ("BattleBGM", "battle_BGM", "s", None),
+    ("VictoryBGM", "victory_BGM", "s", None)]
+TRAINER_SCHEMA = {"SectionName": ("id", "esU", "TrainerType"), "Items": ("items", "*e", "Item"),
+                  "LoseText": ("real_lose_text", "q", None), "Pokemon": ("pokemon", "ev", "Species")}
+TRAINER_SUB_SCHEMA = {
+    "Form": ("form", "u", None), "Name": ("real_name", "s", None), "Moves": ("moves", "*e", "Move"),
+    "Ability": ("ability", "e", "Ability"), "AbilityIndex": ("ability_index", "u", None),
+    "Item": ("item", "e", "Item"), "Gender": ("gender", "e", _GENDER_POKEMON), "Nature": ("nature", "e", "Nature"),
+    "IV": ("iv", "uUUUUU", None), "EV": ("ev", "uUUUUU", None), "Happiness": ("happiness", "u", None),
+    "Shiny": ("shininess", "b", None), "SuperShiny": ("super_shininess", "b", None),
+    "Shadow": ("shadowness", "b", None), "Ball": ("poke_ball", "e", "Item")}
+MAP_METADATA_SCHEMA = [
+    ("SectionName", "id", "u", None), ("Name", "real_name", "s", None), ("Outdoor", "outdoor_map", "b", None),
+    ("ShowArea", "announce_location", "b", None), ("Bicycle", "can_bicycle", "b", None),
+    ("BicycleAlways", "always_bicycle", "b", None), ("HealingSpot", "teleport_destination", "vuu", None),
+    ("Weather", "weather", "eu", "Weather"), ("MapPosition", "town_map_position", "uuu", None),
+    ("DiveMap", "dive_map_id", "v", None), ("DarkMap", "dark_map", "b", None),
+    ("SafariMap", "safari_map", "b", None), ("SnapEdges", "snap_edges", "b", None),
+    ("StillReflections", "still_reflections", "b", None), ("Dungeon", "random_dungeon", "b", None),
+    ("BattleBack", "battle_background", "s", None), ("WildBattleBGM", "wild_battle_BGM", "s", None),
+    ("TrainerBattleBGM", "trainer_battle_BGM", "s", None), ("WildVictoryBGM", "wild_victory_BGM", "s", None),
+    ("TrainerVictoryBGM", "trainer_victory_BGM", "s", None), ("WildCaptureME", "wild_capture_ME", "s", None),
+    ("MapSize", "town_map_size", "us", None), ("Environment", "battle_environment", "e", "Environment"),
+    ("Flags", "flags", "*s", None)]
+
+
+def _rb_strip(s):
+    return s.strip(_RB_SPACE + '\0') if s else s
+
+
+def _rb_to_i(s):
+    m = re.match(r'[ \t\r\n\f\v]*([-+]?\d+)', s or '')
+    return int(m.group(1)) if m else 0
+
+
+def _rb_split_comma(s):
+    """Ruby String#split(","): trailing empty fields are removed"""
+    values = s.split(',')
+    while values and values[-1] == '':
+        values.pop()
+    return values
+
+
+def pbs_prepline(line):
+    m = _PBS_COMMENT_RE.search(line)
+    if m:
+        line = line[:m.start()] + line[m.end():]
+    return line.strip(_RB_SPACE)
+
+
+def pbs_file_lines(path):
+    """lines of a PBS file like IO#each_line (BOM removed)"""
+    with open(path, 'rb') as f:
+        data = f.read()
+    if data.startswith(b'\xef\xbb\xbf'):
+        data = data[3:]
+    text = data.decode('utf-8', 'replace')
+    lines = text.split('\n')
+    if lines and lines[-1] == '':
+        lines.pop()
+    return [l + '\n' for l in lines]
+
+
+def pbs_prepped_lines(path):
+    """Compiler.pbCompilerEachPreppedLine"""
+    for line in pbs_file_lines(path):
+        line = pbs_prepline(line)
+        if not line.startswith('#') and line.strip(_RB_SPACE) != '':
+            yield line
+
+
+def split_csv_line(string):
+    """Compiler.split_csv_line"""
+    values = _rb_split_comma(string)
+    for i in range(len(values)):
+        value = values[i]
+        if not value:
+            continue
+        quote_count = value.count('"')
+        if quote_count != 0:
+            for j in range(i, len(values) - 1):
+                quote_count = values[i].count('"')
+                if quote_count == 2 and value.startswith('\\"') and values[i].endswith('\\"'):
+                    values[i] = values[i][2:-2]
+                    break
+                elif quote_count % 2 == 0:
+                    break
+                values[i] += "," + (values[j + 1] or '')
+                values[j + 1] = None
+            if quote_count != 2:
+                if value.count('"') == 2 and value.startswith('\\"') and value.endswith('\\"'):
+                    values[i] = values[i][2:-2]
+        values[i] = _rb_strip(values[i])
+    return [v for v in values if v is not None]
+
+
+def _cast_csv_value(value, sche, enumer):
+    t = sche.lower()
+    if t in ('i', 'u', 'v'):
+        if value is None or not re.match(r'^-?\d+$' if t == 'i' else r'^\d+$', value):
+            raise PBSCompileError("Field %s is not an integer" % value)
+        if t == 'v' and int(value) == 0:
+            raise PBSCompileError("Field '%s' must be greater than 0" % value)
+        return int(value)
+    if t == 'b':
+        if value is not None and re.match(r'^(?:1|TRUE|YES|Y)$', value, re.I):
+            return True
+        if value is not None and re.match(r'^(?:0|FALSE|NO|N)$', value, re.I):
+            return False
+        raise PBSCompileError("Field %s is not a Boolean value" % value)
+    if t == 'm':
+        if value is None or not _PBS_NAME_RE.match(value):
+            raise PBSCompileError("Field '%s' must contain only letters, digits and underscores" % value)
+        return RSym(value)
+    if t == 'e':
+        if isinstance(enumer, dict):
+            if value not in enumer:
+                raise PBSCompileError("Undefined value %s" % value)
+            return enumer[value]
+        if not value:
+            raise PBSCompileError("Undefined value in %s" % enumer)
+        return RSym(value)
+    return value  # s, q
+
+
+def get_csv_record(rec, schema, enumer=None):
+    """Compiler.get_csv_record, schema like "esU" or "*e", enumer is used for every field"""
+    ret = []
+    repeat = schema.startswith('*')
+    start = 1 if repeat else 0
+    subarrays = repeat and len(schema) - start > 1
+    values = split_csv_line(rec)
+    idx = -1
+    while True:
+        record = []
+        for i in range(start, len(schema)):
+            idx += 1
+            sche = schema[i]
+            v = values[idx] if idx < len(values) else None
+            if sche.isupper() and not v:
+                record.append(None)
+                continue
+            if sche.lower() == 'q':
+                record.append(rec)
+                idx = len(values)
+                break
+            record.append(_cast_csv_value(v, sche, enumer))
+        if record:
+            if subarrays:
+                ret.append(record)
+            else:
+                ret.extend(record)
+        if not repeat or idx >= len(values) - 1:
+            break
+    return ret[0] if (not repeat and len(schema) == 1) else ret
+
+
+def pbs_each_file_section(path):
+    """Compiler.pbEachFileSection: yields (properties, section name)"""
+    section = None
+    have = False
+    props = {}
+    for raw in pbs_file_lines(path):
+        if raw.startswith('#') or raw.strip(_RB_SPACE) == '':
+            continue
+        line = pbs_prepline(raw)
+        m = _PBS_SECTION_LINE_RE.match(line)
+        if m:
+            if section:
+                yield props, section
+            section = m.group(1)
+            have = True
+            props = {}
+        else:
+            if not have:
+                raise PBSCompileError("Expected a section at the beginning of the file")
+            m = _PBS_PROPERTY_RE.match(line)
+            if not m:
+                raise PBSCompileError("Bad line syntax (expected syntax like XXX=YYY): " + line)
+            props[m.group(1)] = m.group(2).rstrip(_RB_SPACE)
+    if section:
+        yield props, section
+
+
+def _pbs_suffix(path, base):
+    return os.path.basename(path)[:-4][len(base) + 1:]
+
+
+def _compile_generic(paths, base, schema, cls, defaults):
+    data = {}
+    for path in paths:
+        for props, section in pbs_each_file_section(path):
+            h = {"id": RSym(section), "pbs_file_suffix": _pbs_suffix(path, base)}
+            for key, name, sche, enumer in schema:
+                if key == "SectionName":
+                    h[name] = get_csv_record(section, sche, enumer)
+                    continue
+                if key not in props:
+                    continue
+                value = get_csv_record(props[key], sche, enumer)
+                h[name] = None if isinstance(value, list) and not value else value
+            if h["id"] in data:
+                raise PBSCompileError("Section name '%s' is used twice" % h["id"])
+            ivars = []
+            for name, default in defaults:
+                v = h.get(name)
+                if v is None:
+                    v = default(ivars) if callable(default) else default
+                ivars.append((name, v))
+            data[h["id"]] = RObj(cls, ivars)
+    return data
+
+
+def compile_trainer_types(paths):
+    return _compile_generic(paths, "trainer_types", TRAINER_TYPE_SCHEMA, "GameData::TrainerType", [
+        ("id", None), ("real_name", "Unnamed"), ("gender", 2), ("base_money", 30),
+        ("skill_level", lambda ivars: ivars[3][1]), ("flags", []), ("intro_BGM", None), ("battle_BGM", None),
+        ("victory_BGM", None), ("pbs_file_suffix", "")])
+
+
+def compile_map_metadata(paths):
+    data = _compile_generic(paths, "map_metadata", MAP_METADATA_SCHEMA, "GameData::MapMetadata",
+                            [(name, None) for _, name, _, _ in MAP_METADATA_SCHEMA] + [("pbs_file_suffix", "")])
+    for obj in data.values():
+        obj.ivars[-2] = ("flags", obj.ivars[-2][1] or [])
+        obj.ivars[-1] = ("pbs_file_suffix", obj.ivars[-1][1] or "")
+        if not obj.ivars[1][1]:
+            # Essentials takes the name from MapInfos.rxdata, it is empty as well (same names as map_metadata.txt)
+            obj.ivars[1] = ("real_name", "")
+    return data
+
+
+def _finish_encounter(data, enc):
+    for slots in enc["types"].values():
+        for i in range(len(slots)):
+            if slots[i] is None:
+                continue
+            for j in range(len(slots)):
+                o = slots[j]
+                if i == j or o is None or slots[i] is None:
+                    continue
+                if slots[i][1] != o[1] or slots[i][2] != o[2] or slots[i][3] != o[3]:
+                    continue
+                slots[i][0] += o[0]
+                slots[j] = None
+        slots[:] = [s for s in slots if s is not None]
+        slots.sort(key=lambda s: (-s[0], str(s[1])))
+    data[enc["id"]] = RObj("GameData::Encounter", [
+        ("id", enc["id"]), ("map", enc["map"]), ("version", enc["version"]), ("step_chances", enc["step_chances"]),
+        ("types", enc["types"]), ("pbs_file_suffix", enc["suffix"])])
+
+
+def compile_encounters(paths):
+    """Compiler.compile_encounters"""
+    data = {}
+    for path in paths:
+        enc = None
+        current = None
+        for line in pbs_prepped_lines(path):
+            m = _PBS_MAP_LINE_RE.match(line)
+            if current and re.match(r'^\d+,', line):
+                if len(_rb_split_comma(line)) < 3:
+                    raise PBSCompileError("Expected a species entry line, got " + line)
+                values = get_csv_record(line, "vevV", "Species")
+                if values[3] is None:
+                    values[3] = values[2]
+                if values[2] > 100 or values[3] > 100 or values[2] > values[3]:
+                    raise PBSCompileError("Invalid levels: " + line)
+                enc["types"][current].append(values)
+            elif m:
+                if enc:
+                    _finish_encounter(data, enc)
+                values = [_rb_to_i(_rb_strip(v)) for v in _rb_split_comma(m.group(1))]
+                if len(values) < 2:
+                    values.append(0)
+                key = RSym("%d_%d" % (values[0], values[1]))
+                if key in data:
+                    raise PBSCompileError("Encounters for map '%d' are defined twice" % values[0])
+                enc = {"id": key, "map": values[0], "version": values[1], "step_chances": {}, "types": {},
+                       "suffix": _pbs_suffix(path, "encounters")}
+                current = None
+            elif enc is None:
+                raise PBSCompileError("Expected a map number, got " + line)
+            else:
+                values = [_rb_strip(v) for v in _rb_split_comma(line)]
+                current = RSym(values[0]) if values and values[0] else None
+                if current is None or current not in _ENCOUNTER_TRIGGER_CHANCES:
+                    raise PBSCompileError("Undefined encounter type " + line)
+                if len(values) > 1 and values[1]:
+                    enc["step_chances"][current] = _rb_to_i(values[1])
+                elif current not in enc["step_chances"]:
+                    enc["step_chances"][current] = _ENCOUNTER_TRIGGER_CHANCES[current]
+                enc["types"][current] = []
+        if enc:
+            _finish_encounter(data, enc)
+    return data
+
+
+def _finish_trainer(data, t):
+    tid = t["id"]
+    if tid[2] is None:
+        tid[2] = 0
+    if not t["pokemon"]:
+        raise PBSCompileError("Trainer with ID %s has no Pokemon" % tid)
+    for pkmn in t["pokemon"]:
+        if pkmn["level"] > 100:
+            raise PBSCompileError("Invalid Pokemon level %d" % pkmn["level"])
+        if pkmn.get("real_name") and len(pkmn["real_name"]) > 10:
+            raise PBSCompileError("Invalid Pokemon nickname " + pkmn["real_name"])
+        if pkmn.get("moves"):
+            moves = []
+            for mv in pkmn["moves"]:
+                if mv not in moves:
+                    moves.append(mv)
+            pkmn["moves"] = moves
+        for key, limit in (("iv", 31), ("ev", 252)):
+            if pkmn.get(key):
+                values = pkmn[key]
+                stats = {}
+                for stat, order in _PBS_STAT_IDS:
+                    v = values[order] if values[order] is not None else values[0]
+                    if v > limit:
+                        raise PBSCompileError("Invalid %s: %d" % (key.upper(), v))
+                    stats[RSym(stat)] = v
+                if key == "ev" and sum(stats.values()) > 510:
+                    raise PBSCompileError("Invalid EV set")
+                pkmn[key] = stats
+        if pkmn.get("happiness") is not None and pkmn["happiness"] > 255:
+            raise PBSCompileError("Bad happiness: %d" % pkmn["happiness"])
+    key = tuple(tid)
+    data[key] = RObj("GameData::Trainer", [
+        ("id", list(tid)), ("trainer_type", tid[0]), ("real_name", tid[1]), ("version", tid[2]),
+        ("items", t.get("items") or []), ("real_lose_text", t.get("real_lose_text") or "..."),
+        ("pokemon", [{RSym(k): v for k, v in p.items()} for p in t["pokemon"]]), ("pbs_file_suffix", t["suffix"])])
+
+
+def compile_trainers(paths):
+    """Compiler.compile_trainers"""
+    data = {}
+    for path in paths:
+        t = None
+        pkmn = None
+        for line in pbs_prepped_lines(path):
+            m = _PBS_SECTION_LINE_RE1.match(line)
+            if m:
+                if t:
+                    _finish_trainer(data, t)
+                _, sche, enumer = TRAINER_SCHEMA["SectionName"]
+                t = {"suffix": _pbs_suffix(path, "trainers"), "id": get_csv_record(m.group(1), sche, enumer),
+                     "pokemon": []}
+                pkmn = None
+                continue
+            m = _PBS_PROPERTY_RE.match(line)
+            if not m:
+                continue
+            if t is None:
+                raise PBSCompileError("Expected a section at the beginning of the file")
+            key = m.group(1)
+            if key in TRAINER_SCHEMA:
+                name, sche, enumer = TRAINER_SCHEMA[key]
+                value = get_csv_record(m.group(2), sche, enumer)
+                if key == "Pokemon":
+                    pkmn = {"species": value[0], "level": value[1]}
+                    t["pokemon"].append(pkmn)
+                else:
+                    t[name] = value
+            elif key in TRAINER_SUB_SCHEMA:
+                if pkmn is None:
+                    raise PBSCompileError("Pokemon hasn't been defined yet")
+                name, sche, enumer = TRAINER_SUB_SCHEMA[key]
+                pkmn[name] = get_csv_record(m.group(2), sche, enumer)
+        if t:
+            _finish_trainer(data, t)
+    return data
+
+
+DAT_COMPILERS = {"encounters": compile_encounters, "trainer_types": compile_trainer_types,
+                 "trainers": compile_trainers, "map_metadata": compile_map_metadata}
+
+
+def pbs_files_of(pbs_dir, base):
+    """PBS/<base>.txt and PBS/<base>_*.txt like Compiler.get_all_pbs_files_to_compile"""
+    try:
+        names = sorted(os.listdir(pbs_dir))
+    except OSError:
+        return []
+    return [os.path.join(pbs_dir, n) for n in names
+            if n.endswith('.txt') and (n[:-4] == base or n.startswith(base + '_'))]
+
+
+def compile_pbs_to_dat(pbs_dir, data_dir, base):
+    """compiles PBS/<base>*.txt into Data/<base>.dat, returns the number of entries or an error text.
+    The .dat gets the modification time of the newest PBS file, so Essentials in debug mode still compiles
+    the PBS files itself (it compiles if a PBS file is not older than the newest .dat)."""
+    paths = pbs_files_of(pbs_dir, base)
+    if not paths:
+        return 0
+    try:
+        data = DAT_COMPILERS[base](paths)
+    except (PBSCompileError, OSError, IndexError, TypeError, ValueError) as e:
+        return "%s.dat not written: %s" % (base, e)
+    mkpath(data_dir)
+    target = os.path.join(data_dir, base + ".dat")
+    if not write_file(target, marshal_dump(data)):
+        return "%s.dat not written" % base
+    try:
+        t = max(os.stat(p).st_mtime for p in paths)
+        os.utime(target, (t, t))
+    except OSError:
+        pass
+    return len(data)
 
 
 class DataExporter:
@@ -5530,7 +6091,7 @@ class DataExporter:
 
     # ---- export ----
 
-    def export_pbs(self, pbs_dir, essentials_pbs, pokemon, trainers, merge=False, progress=None):
+    def export_pbs(self, pbs_dir, essentials_pbs, pokemon, trainers, merge=False, progress=None, lose_texts=None):
         rom = self.rom
         a = self.analysis
         res = {"species": 0, "trainers": 0, "trainer_types": 0, "missing": []}
@@ -5751,6 +6312,8 @@ class DataExporter:
                             bag.append(it)
                     if bag:
                         s.append("Items = " + ",".join(bag) + "\n")
+                    if lose_texts and i in lose_texts:
+                        s.append("LoseText = " + pbs_text(lose_texts[i]) + "\n")
                     flags = rom.read8(e)
                     mon_size = 16 if (flags & 1) else 8
                     for mm in range(size):
@@ -5992,6 +6555,18 @@ class ProjectExporter:
         if not output_dir.endswith(os.sep) and not output_dir.endswith('/'):
             output_dir += os.sep
         self.output_dir = output_dir
+        self.lose_texts = {}  # trainer id -> lose text, collected by export_maps
+
+    def compile_dat(self, pbs_dir, data_dir, bases):
+        """compiles PBS files into Essentials .dat files, returns the messages"""
+        messages = []
+        for base in bases:
+            r = compile_pbs_to_dat(pbs_dir, data_dir, base)
+            if isinstance(r, str):
+                messages.append(r)
+            elif r > 0:
+                messages.append("%s.dat: %d entries" % (base, r))
+        return messages
 
     def create_project_files(self):
         out = self.output_dir
@@ -6044,6 +6619,11 @@ class ProjectExporter:
             converter.context.audio = SoundExporter(rom).song_files(a.song_table)
         converter.progress = lambda done, total: report("Writing map %d / %d" % (done, total), done, total)
         converter.write_data_to_rxio_files()
+        self.lose_texts = converter.context.lose_texts
+        if options.pbs_files:
+            for m in self.compile_dat(out + "PBS", out + "Data", ("encounters", "map_metadata")):
+                if "not written" in m:
+                    qdebug(m)
 
         if options.map_previews:
             # every map as one image (same map ids as Data/MapXXX.rxdata)
@@ -6097,11 +6677,17 @@ class ProjectExporter:
         pbs = out + ("PBS" if options.replace_pbs else "PBS_YaRHT2") + os.sep
         reference = out + "PBS" if os.path.exists(out + "PBS/moves.txt") else ""
         data = DataExporter(self.rom, self.analysis)
-        r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, options.replace_pbs, progress)
+        r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, options.replace_pbs, progress,
+                            self.lose_texts)
         report = "%d species, %d trainers, %d trainer types written to %s" % (r["species"], r["trainers"], r["trainer_types"], pbs)
         if r["missing"]:
             report += "\n%d IDs were not defined in the Essentials project and were %s (see missing_ids.txt)" % (
                 len(r["missing"]), "added to PBS/" if options.replace_pbs else "defined in " + pbs)
+        if options.pbs_trainers:
+            dat = out + ("Data" if options.replace_pbs else "Data_YaRHT2")
+            messages = self.compile_dat(pbs, dat, ("trainer_types", "trainers"))
+            if messages:
+                report += "\n%s%s: %s" % (dat[len(out):], os.sep, ", ".join(messages))
         return report
 
     def export_audio(self, options, progress=None):
