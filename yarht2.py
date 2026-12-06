@@ -3461,6 +3461,7 @@ MAX_DEPTH = 24
 _TRAINER_TYPE_NAMES = ["single", "continue_script_no_music", "continue_script", "single_no_intro_text", "double",
                        "rematch", "continue_script_double", "rematch_double", "continue_script_double_no_music",
                        "earlyrival"]
+_TRAINER_TYPE_NAMES_RSE = _TRAINER_TYPE_NAMES[:9] + ["pyramid", "set_trainer_a", "set_trainer_b", "hill"]
 _COND_OPS = ["<", "==", ">", "<=", ">=", "!="]
 
 # RPG Maker ids of the GBA flags and variables (see README)
@@ -3482,6 +3483,8 @@ _RM_MOVE = [1, 4, 2, 3]
 _RM_TURN = [16, 19, 17, 18]
 _DX = [0, 0, -1, 1]
 _DY = [1, -1, 0, 0]
+# diagonal directions (up left, up right, down left, down right) -> RPG Maker move commands
+_RM_DIAGONAL = [7, 8, 5, 6]
 # GBA directions (1 south, 2 north, 3 west, 4 east) -> movement direction
 _GBA_DIR = {1: 0, 2: 1, 3: 2, 4: 3}
 
@@ -3499,7 +3502,7 @@ _MOVEMENTS_RSE = [
     (0x19, 0x28, "face"), (0x29, 0x38, "walk"), (0x3A, 0x3D, "jump2"), (0x3E, 0x3E, "face_player"),
     (0x3F, 0x3F, "face_away"), (0x40, 0x40, "lock"), (0x41, 0x41, "unlock"), (0x42, 0x45, "jump"),
     (0x46, 0x49, "jump0"), (0x54, 0x54, "invisible"), (0x55, 0x55, "visible"), (0x56, 0x56, "exclaim"),
-    (0xFE, 0xFF, "end"),
+    (0x8C, 0x93, "diagonal"), (0xFE, 0xFF, "end"),
 ]
 _DELAY_FRAMES = [1, 2, 4, 8, 16]
 
@@ -3652,10 +3655,12 @@ class ScriptExtractor:
         return 0
 
     def is_std_item_parameter(self, rom, offset):
-        """True if the setorcopyvar commands at offset are followed by a callstd that gives an item"""
+        """True if the setorcopyvar commands at offset are followed by a callstd that uses them
+        (giveitem, finditem, givedecoration, FRLG: putitemaway, msgreceiveditem, RSE: register_matchcall)"""
         while rom.read8(offset) == 0x1A:
             offset += 5
-        return rom.read8(offset) == 0x09 and rom.read8(offset + 1) in (0, 1, 8, 9)
+        std = rom.read8(offset + 1)
+        return rom.read8(offset) == 0x09 and (std in (0, 1, 7, 8) or (std == 9 and self.engine.engine != ENGINE_RSE))
 
     def character(self, local_id):
         """RPG Maker character id of a GBA object (-1 player, 0 this event, None unknown)"""
@@ -3807,6 +3812,10 @@ class ScriptExtractor:
             self.add_comment(indent, "givedecoration %s" % h4(self.special_vars.get(0x8000, 0)))
         elif std == 9 and not rse:  # STD_RECEIVED_ITEM: the item was added before (additem)
             pass
+        elif std in (9, 10) and rse:  # MSGBOX_GETPOINTS, MSGBOX_POKENAV
+            pass
+        elif std == 8 and rse:
+            self.add_comment(indent, "register_matchcall %s" % h4(self.special_vars.get(0x8000, 0)))
         else:
             self.add_comment(indent, "callstd %d" % std)
 
@@ -3845,6 +3854,8 @@ class ScriptExtractor:
                 commands.append(Factory.move_command(_RM_TURN[d], []))
             elif kind == "walk":
                 commands.append(Factory.move_command(_RM_MOVE[d], []))
+            elif kind == "diagonal":
+                commands.append(Factory.move_command(_RM_DIAGONAL[d], []))
             elif kind in ("jump", "jump2"):
                 n = 2 if kind == "jump2" else 1
                 commands.append(Factory.move_command(14, [_DX[d] * n, _DY[d] * n]))
@@ -3918,7 +3929,8 @@ class ScriptExtractor:
         for _ in layout:
             ptrs.append(rom.read_offset(offset))
             offset += 4
-        tname = _TRAINER_TYPE_NAMES[typ] if 0 <= typ <= 9 else "type_%d" % typ
+        names = _TRAINER_TYPE_NAMES_RSE if self.engine.engine == ENGINE_RSE else _TRAINER_TYPE_NAMES
+        tname = names[typ] if 0 <= typ < len(names) else "type_%d" % typ
         text = "trainerbattle_%s %s %s" % (tname, h4(trainer), h4(local_id))
         for p in ptrs:
             text += " " + h8(p + 0x08000000)

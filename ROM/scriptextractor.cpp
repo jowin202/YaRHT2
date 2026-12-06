@@ -44,6 +44,11 @@ const char *trainer_type_names[] = {"single", "continue_script_no_music", "conti
                                     "single_no_intro_text", "double", "rematch",
                                     "continue_script_double", "rematch_double",
                                     "continue_script_double_no_music", "earlyrival"};
+const char *trainer_type_names_rse[] = {"single", "continue_script_no_music", "continue_script",
+                                        "single_no_intro_text", "double", "rematch",
+                                        "continue_script_double", "rematch_double",
+                                        "continue_script_double_no_music", "pyramid", "set_trainer_a",
+                                        "set_trainer_b", "hill"};
 const char *cond_ops[] = {"<", "==", ">", "<=", ">=", "!="};
 
 // GBA comparison (0 <, 1 ==, 2 >, 3 <=, 4 >=, 5 !=) -> RPG Maker variable operator (0 ==, 1 >=, 2 <=, 3 >, 4 <, 5 !=)
@@ -53,11 +58,13 @@ const int rm_move[] = {1, 4, 2, 3};
 const int rm_turn[] = {16, 19, 17, 18};
 const int dir_x[] = {0, 0, -1, 1};
 const int dir_y[] = {1, -1, 0, 0};
+// diagonal directions (up left, up right, down left, down right) -> RPG Maker move commands
+const int rm_diagonal[] = {7, 8, 5, 6};
 
 // movement actions (pokefirered / pokeemerald include/constants/event_object_movement.h),
 // directional kinds are ordered down, up, left, right
 enum MoveKind { M_NONE, M_FACE, M_WALK, M_JUMP, M_JUMP2, M_JUMP0, M_DELAY, M_FACE_PLAYER, M_FACE_AWAY,
-                M_LOCK, M_UNLOCK, M_INVISIBLE, M_VISIBLE, M_EXCLAIM, M_END };
+                M_LOCK, M_UNLOCK, M_INVISIBLE, M_VISIBLE, M_EXCLAIM, M_DIAGONAL, M_END };
 struct MoveRange { int first, last; MoveKind kind; };
 const MoveRange movements_frlg[] = {
     {0x00, 0x07, M_FACE}, {0x08, 0x13, M_WALK}, {0x14, 0x17, M_JUMP2}, {0x18, 0x1C, M_DELAY}, {0x1D, 0x20, M_WALK},
@@ -71,7 +78,7 @@ const MoveRange movements_rse[] = {
     {0x19, 0x28, M_FACE}, {0x29, 0x38, M_WALK}, {0x3A, 0x3D, M_JUMP2}, {0x3E, 0x3E, M_FACE_PLAYER},
     {0x3F, 0x3F, M_FACE_AWAY}, {0x40, 0x40, M_LOCK}, {0x41, 0x41, M_UNLOCK}, {0x42, 0x45, M_JUMP},
     {0x46, 0x49, M_JUMP0}, {0x54, 0x54, M_INVISIBLE}, {0x55, 0x55, M_VISIBLE}, {0x56, 0x56, M_EXCLAIM},
-    {0xFE, 0xFF, M_END},
+    {0x8C, 0x93, M_DIAGONAL}, {0xFE, 0xFF, M_END},
 };
 const int delay_frames[] = {1, 2, 4, 8, 16};
 
@@ -241,11 +248,12 @@ int ScriptExtractor::event_flag() const
 
 bool ScriptExtractor::is_std_item_parameter(GBARom *rom, int offset) const
 {
-    // true if the setorcopyvar commands at offset are followed by a callstd that gives an item
+    // true if the setorcopyvar commands at offset are followed by a callstd that uses them
+    // (giveitem, finditem, givedecoration, FRLG: putitemaway, msgreceiveditem, RSE: register_matchcall)
     while (rom->read8bit(offset) == 0x1A)
         offset += 5;
     int std = rom->read8bit(offset + 1);
-    return rom->read8bit(offset) == 0x09 && (std == 0 || std == 1 || std == 8 || std == 9);
+    return rom->read8bit(offset) == 0x09 && (std == 0 || std == 1 || std == 7 || std == 8 || (std == 9 && !rse));
 }
 
 bool ScriptExtractor::character(int local_id, int *character) const
@@ -441,6 +449,10 @@ void ScriptExtractor::std_script(GBARom *rom, int std, int indent)
         add_comment(indent, QString("givedecoration %1").arg(h4(special_vars.value(0x8000, 0))));
     else if (std == 9 && !rse) //STD_RECEIVED_ITEM: the item was added before (additem)
         ;
+    else if ((std == 9 || std == 10) && rse) //MSGBOX_GETPOINTS, MSGBOX_POKENAV
+        ;
+    else if (std == 8 && rse)
+        add_comment(indent, QString("register_matchcall %1").arg(h4(special_vars.value(0x8000, 0))));
     else
         add_comment(indent, QString("callstd %1").arg(std));
 }
@@ -495,6 +507,7 @@ void ScriptExtractor::add_move_route(GBARom *rom, int indent, int local_id, int 
         {
         case M_FACE: commands.append(f.create_move_command(rm_turn[d], QJsonArray())); break;
         case M_WALK: commands.append(f.create_move_command(rm_move[d], QJsonArray())); break;
+        case M_DIAGONAL: commands.append(f.create_move_command(rm_diagonal[d], QJsonArray())); break;
         case M_JUMP: case M_JUMP2:
         {
             int n = kind == M_JUMP2 ? 2 : 1;
@@ -581,7 +594,9 @@ int ScriptExtractor::trainer_battle(GBARom *rom, int offset, int indent, int dep
         ptrs << rom->read_offset(offset);
         offset += 4;
     }
-    QString name = type >= 0 && type <= 9 ? trainer_type_names[type] : QString("type_%1").arg(type);
+    int name_count = rse ? 13 : 10;
+    QString name = type >= 0 && type < name_count ? (rse ? trainer_type_names_rse[type] : trainer_type_names[type])
+                                                  : QString("type_%1").arg(type);
     QString text = QString("trainerbattle_%1 %2 %3").arg(name, h4(trainer), h4(local_id));
     for (int i = 0; i < ptrs.count(); i++)
         text += " " + h8(ptrs.at(i) + 0x08000000);
