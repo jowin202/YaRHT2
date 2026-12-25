@@ -343,7 +343,8 @@ RValue get_csv_record(const QString &rec, const QString &schema, const Enum *enu
 {
     QList<RValue> ret;
     bool repeat = schema.startsWith('*');
-    int start = repeat ? 1 : 0;
+    int start = repeat || schema.startsWith('^') ? 1 : 0;
+    int schema_length = schema.startsWith('^') ? schema.length() - 1 : schema.length();
     bool subarrays = repeat && schema.length() - start > 1;
     QStringList values = split_csv_line(rec);
     int idx = -1;
@@ -379,7 +380,7 @@ RValue get_csv_record(const QString &rec, const QString &schema, const Enum *enu
         if (!repeat || idx >= values.count() - 1)
             break;
     }
-    if (!repeat && schema.length() == 1)
+    if (!repeat && schema_length == 1)
         return ret.isEmpty() ? RValue() : ret.first();
     return RValue::array(ret);
 }
@@ -388,10 +389,11 @@ struct Section
 {
     QString name;
     QMap<QString, QString> props;
+    QMap<QString, QStringList> multi; //properties that can be repeated (schema "^...")
 };
 
 // Compiler.pbEachFileSection
-QList<Section> file_sections(const QString &path)
+QList<Section> file_sections(const QString &path, const QStringList &multi = QStringList())
 {
     static const QRegularExpression section_re("^[ \\t\\r\\n\\f\\v]*\\[[ \\t\\r\\n\\f\\v]*(.*)[ \\t\\r\\n\\f\\v]*\\][ \\t\\r\\n\\f\\v]*$");
     QList<Section> result;
@@ -421,7 +423,10 @@ QList<Section> file_sections(const QString &path)
             QString v = p.captured(2);
             int e = v.length();
             while (e > 0 && is_rb_space(v.at(e - 1))) e--;
-            current.props.insert(p.captured(1), v.left(e));
+            if (multi.contains(p.captured(1)))
+                current.multi[p.captured(1)] << v.left(e);
+            else
+                current.props.insert(p.captured(1), v.left(e));
         }
     }
     if (!current.name.isEmpty())
@@ -525,9 +530,12 @@ RValue compile_generic(const QStringList &paths, const QString &base, const QLis
                        const QString &cls, const QList<QPair<QString, RValue>> &ivars)
 {
     RValue data = RValue::hash();
+    QStringList multi;
+    for (const Field &f : schema)
+        if (f.schema[0] == '^') multi << f.key;
     for (const QString &path : paths)
     {
-        for (const Section &section : file_sections(path))
+        for (const Section &section : file_sections(path, multi))
         {
             QMap<QString, RValue> h;
             h.insert("id", RValue::symbol(section.name));
@@ -537,6 +545,20 @@ RValue compile_generic(const QStringList &paths, const QString &base, const QLis
                 if (QString(f.key) == "SectionName")
                 {
                     h.insert(f.name, get_csv_record(section.name, f.schema, f.enumer));
+                    continue;
+                }
+                if (multi.contains(f.key))
+                {
+                    if (!section.multi.contains(f.key))
+                        continue;
+                    RValue list = RValue::array();
+                    for (const QString &v : section.multi.value(f.key))
+                    {
+                        RValue value = get_csv_record(v, f.schema, f.enumer);
+                        if (!value.is_nil() && !(value.type == RValue::Array && value.items.isEmpty()))
+                            list.items.append(value);
+                    }
+                    h.insert(f.name, list);
                     continue;
                 }
                 if (!section.props.contains(f.key))
@@ -572,6 +594,37 @@ RValue compile_trainer_types(const QStringList &paths)
         {"base_money", RValue::integer(30)}, {"skill_level", RValue()}, {"flags", RValue::array()},
         {"intro_BGM", RValue()}, {"battle_BGM", RValue()}, {"victory_BGM", RValue()},
         {"pbs_file_suffix", RValue::string("")}});
+}
+
+const QList<Field> TOWN_MAP_SCHEMA = {
+    {"SectionName", "id", "u", nullptr}, {"Name", "real_name", "s", nullptr},
+    {"Filename", "filename", "s", nullptr}, {"Point", "point", "^uusSUUUU", nullptr},
+    {"Flags", "flags", "*s", nullptr}};
+
+RValue compile_town_map(const QStringList &paths)
+{
+    return compile_generic(paths, "town_map", TOWN_MAP_SCHEMA, "GameData::TownMap", {
+        {"id", RValue()}, {"real_name", RValue::string("???")}, {"filename", RValue()},
+        {"point", RValue::array()}, {"flags", RValue::array()}, {"pbs_file_suffix", RValue::string("")}});
+}
+
+const QList<Field> BERRY_PLANT_SCHEMA = {
+    {"SectionName", "id", "m", nullptr}, {"HoursPerStage", "hours_per_stage", "v", nullptr},
+    {"DryingPerHour", "drying_per_hour", "u", nullptr}, {"Yield", "yield", "uv", nullptr}};
+
+RValue compile_berry_plants(const QStringList &paths)
+{
+    RValue data = compile_generic(paths, "berry_plants", BERRY_PLANT_SCHEMA, "GameData::BerryPlant", {
+        {"id", RValue()}, {"hours_per_stage", RValue::integer(3)}, {"drying_per_hour", RValue::integer(15)},
+        {"yield", RValue::array({RValue::integer(2), RValue::integer(5)})}, {"pbs_file_suffix", RValue::string("")}});
+    for (int k = 1; k < data.items.count(); k += 2)
+    {
+        RValue &y = data.items[k].items[3];
+        // @yield.reverse! if @yield[1] < @yield[0]
+        if (y.items.count() >= 2 && y.items.at(1).i < y.items.at(0).i)
+            std::reverse(y.items.begin(), y.items.end());
+    }
+    return data;
 }
 
 RValue compile_map_metadata(const QStringList &paths)
@@ -857,6 +910,8 @@ RValue compile_files(const QString &base, const QStringList &paths)
     if (base == "trainer_types") return compile_trainer_types(paths);
     if (base == "trainers") return compile_trainers(paths);
     if (base == "map_metadata") return compile_map_metadata(paths);
+    if (base == "town_map") return compile_town_map(paths);
+    if (base == "berry_plants") return compile_berry_plants(paths);
     fail("unknown PBS file " + base);
 }
 

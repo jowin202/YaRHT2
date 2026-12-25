@@ -3,6 +3,8 @@
 #include "ROM/gbarom.h"
 #include "ROM/offsetfinder.h"
 #include "ROM/essentialsnames.h"
+#include "ROM/gbaimage.h"
+#include "ROM/gbapalette.h"
 
 #include <QDir>
 #include <QFile>
@@ -541,6 +543,313 @@ QMap<QString,int> DataExporter::trainer_type_pics()
 // export
 // =====================================================================
 
+// ---------------- machines, tutors, egg moves, habitats, berries, item icons ----------------
+
+const QVector<int> &DataExporter::pointer_targets()
+{
+    if (!targets_done)
+    {
+        targets = OffsetFinder::pointer_targets(rom);
+        targets_done = true;
+    }
+    return targets;
+}
+
+int DataExporter::tm_item_count() const
+{
+    static const QRegularExpression re("^(TM|HM)\\d+$");
+    int n = 0;
+    for (const QString &name : items)
+        if (re.match(name).hasMatch()) n++;
+    return n;
+}
+
+QList<int> DataExporter::find_tm_moves()
+{
+    if (tm_moves_done) return tm_moves_cache;
+    tm_moves_done = true;
+    int n = tm_item_count();
+    if (n < 2) return tm_moves_cache;
+    int words = rom->size() / 2;
+    const unsigned char *d = (const unsigned char*)rom->rom_data.constData();
+    auto word = [&](int i) { return d[2*i] | d[2*i+1] << 8; };
+    // maximal runs of valid moves with exactly n distinct moves
+    QList<int> candidates;
+    int run = 0;
+    for (int i = 0; i <= words; i++)
+    {
+        int v = i < words ? word(i) : 0;
+        if (v > 0 && v < move_count) { run++; continue; }
+        if (run == n)
+        {
+            int s = i - n;
+            QSet<int> distinct;
+            for (int k = 0; k < n; k++) distinct.insert(word(s + k));
+            if (distinct.count() == n) candidates << s;
+        }
+        run = 0;
+    }
+    QList<int> best;
+    for (int c : candidates)
+    {
+        QList<int> group;
+        for (int o : candidates)
+        {
+            int same = 0;
+            for (int k = 0; k < n; k++)
+                if (word(c + k) == word(o + k)) same++;
+            if (5*same >= 4*n) group << o;
+        }
+        if (group.count() > best.count()) best = group;
+    }
+    if (best.isEmpty()) return tm_moves_cache;
+    for (int k = 0; k < n; k++)
+        tm_moves_cache << word(best.last() + k);
+    return tm_moves_cache;
+}
+
+quint64 DataExporter::tm_learnset(int table, int sp)
+{
+    return (quint64)(quint32)rom->read32bit(table + 8*sp) | (quint64)(quint32)rom->read32bit(table + 8*sp + 4) << 32;
+}
+
+int DataExporter::find_tm_learnsets()
+{
+    if (tm_learnsets_cache != -2) return tm_learnsets_cache;
+    tm_learnsets_cache = -1;
+    int n = find_tm_moves().count();
+    int count = analysis.species_count;
+    if (n < 2 || n > 64 || count < 2) return -1;
+    quint64 full = n == 64 ? ~(quint64)0 : ((quint64)1 << n) - 1;
+    int best = -1, best_score = 0;
+    for (int t : pointer_targets())
+    {
+        if (t % 4 || t + 8*count > rom->size() || rom->read32bit(t) != 0 || rom->read32bit(t+4) != 0) continue;
+        quint64 all_bits = 0;
+        QSet<quint64> values;
+        bool ok = true;
+        for (int sp = 1; sp < count; sp++)
+        {
+            quint64 v = tm_learnset(t, sp);
+            if (v & ~full) { ok = false; break; }
+            all_bits |= v;
+            values.insert(v);
+        }
+        if (ok && all_bits == full && values.count() > best_score)
+        {
+            best = t;
+            best_score = values.count();
+        }
+    }
+    tm_learnsets_cache = best;
+    return best;
+}
+
+int DataExporter::find_tutors(QList<int> *moves, int *entry_size)
+{
+    moves->clear();
+    *entry_size = 0;
+    int count = analysis.species_count;
+    int tm = find_tm_learnsets();
+    if (tm < 0) return -1;
+    const QVector<int> &list = pointer_targets();
+    QSet<int> target_set(list.begin(), list.end());
+    QVector<bool> has_tm(count);
+    for (int sp = 0; sp < count; sp++) has_tm[sp] = tm_learnset(tm, sp) != 0;
+    int best = -1, best_score = 0;
+    for (int t : list)
+        for (int size : {4, 2})
+        {
+            if (t % size || t + size*count > rom->size()) continue;
+            auto rd = [&](int p) { return size == 4 ? (quint32)rom->read32bit(p) : (quint32)rom->read16bit(p); };
+            if (rd(t) != 0) continue;
+            quint32 bits = 0;
+            int agree = 0;
+            for (int sp = 1; sp < count; sp++)
+            {
+                quint32 v = rd(t + size*sp);
+                bits |= v;
+                if ((v != 0) == has_tm[sp]) agree++;
+            }
+            int k = 0;
+            while (k < 32 && (bits >> k)) k++;
+            if (k < 4 || (quint64)bits != ((quint64)1 << k) - 1 || agree <= best_score) continue;
+            for (int pad : {0, 2})
+            {
+                int start = t - pad - 2*k;
+                if (!target_set.contains(start) || (pad && rom->read16bit(t - 2) != 0)) continue;
+                QList<int> m;
+                QSet<int> distinct;
+                bool ok = true;
+                for (int i = 0; i < k; i++)
+                {
+                    int v = rom->read16bit(start + 2*i);
+                    if (v <= 0 || v >= move_count) ok = false;
+                    m << v;
+                    distinct.insert(v);
+                }
+                if (ok && distinct.count() == k)
+                {
+                    best = t;
+                    best_score = agree;
+                    *moves = m;
+                    *entry_size = size;
+                    break;
+                }
+            }
+        }
+    return best;
+}
+
+QMap<int, QList<int>> DataExporter::find_egg_moves()
+{
+    int count = analysis.species_count;
+    QMap<int, QList<int>> best;
+    for (int t : pointer_targets())
+    {
+        if (t % 2) continue;
+        int first = rom->read16bit(t);
+        if (!(first > 20000 && first < 20000 + count)) continue;
+        QMap<int, QList<int>> result;
+        int current = -1;
+        bool ok = true;
+        for (int p = t; p + 2 <= rom->size(); p += 2)
+        {
+            int v = rom->read16bit(p);
+            if (v == 0xFFFF) break;
+            if (v > 20000 && v < 20000 + count)
+            {
+                current = v - 20000;
+                result[current];
+            }
+            else if (v > 0 && v < move_count)
+                result[current] << v;
+            else
+            {
+                ok = false;
+                break;
+            }
+        }
+        if (ok && result.count() >= 20 && result.count() > best.count())
+            best = result;
+    }
+    return best;
+}
+
+QMap<int, QString> DataExporter::find_habitats()
+{
+    // FRLG Pokedex categories in the order of gDexCategories = Essentials habitats
+    static const QStringList habitats = {"Grassland", "Forest", "WatersEdge", "Sea", "Cave", "Mountain",
+                                         "RoughTerrain", "Urban", "Rare"};
+    int count = analysis.species_count;
+    auto page_species = [&](int p, QList<int> *species) {
+        int list = rom->read_offset(p);
+        int n = rom->read8bit(p+4);
+        if (list < 0 || n < 1 || n > 4 || rom->read8bit(p+5) || rom->read16bit(p+6)) return false;
+        for (int i = 0; i < n; i++)
+        {
+            int s = rom->read16bit(list + 2*i);
+            if (s <= 0 || s >= count) return false;
+            *species << s;
+        }
+        return true;
+    };
+    auto category = [&](int e, QList<int> *species) {
+        int pages = rom->read_offset(e);
+        int n = rom->read8bit(e+4);
+        if (pages < 0 || n == 0 || rom->read8bit(e+5) || rom->read16bit(e+6)) return false;
+        for (int i = 0; i < n; i++)
+            if (!page_species(pages + 8*i, species)) return false;
+        return true;
+    };
+    for (int t : pointer_targets())
+    {
+        if (t % 4 || t + 8*habitats.count() > rom->size()) continue;
+        QMap<int, QString> result;
+        bool ok = true;
+        for (int i = 0; i < habitats.count() && ok; i++)
+        {
+            QList<int> species;
+            ok = category(t + 8*i, &species);
+            if (ok)
+                for (int s : species)
+                    if (!result.contains(s)) result.insert(s, habitats.at(i));
+        }
+        if (ok && result.count() >= 100) return result;
+    }
+    return QMap<int, QString>();
+}
+
+bool DataExporter::valid_berry(int e)
+{
+    QByteArray name = rom->read_bytes(e, 7);
+    int end = name.indexOf((char)0xFF);
+    if (end < 1) return false;
+    for (int i = 0; i < end; i++)
+        if (name.at(i) == 0) return false;
+    return rom->read8bit(e+7) >= 1 && rom->read8bit(e+7) <= 5 && rom->read8bit(e+0xB) > 0
+           && rom->read8bit(e+0xB) <= rom->read8bit(e+0xA)
+           && rom->read_offset(e+0xC) >= 0 && rom->read_offset(e+0x10) >= 0 && rom->read8bit(e+0x14) > 0;
+}
+
+QList<DataExporter::Berry> DataExporter::find_berries()
+{
+    int best = -1, best_n = 0;
+    for (int t : pointer_targets())
+    {
+        if (t % 4) continue;
+        int n = 0;
+        while (t + 0x1C*(n + 1) <= rom->size() && valid_berry(t + 0x1C*n)) n++;
+        if (n > best_n) { best = t; best_n = n; }
+    }
+    QList<Berry> result;
+    if (best_n < 10) return result;
+    for (int i = 0; i < best_n; i++)
+    {
+        int e = best + 0x1C*i;
+        result << Berry{rom->readFixedText(e, 7).trimmed(), rom->read8bit(e+0x14), rom->read8bit(e+0xB), rom->read8bit(e+0xA)};
+    }
+    return result;
+}
+
+int DataExporter::find_item_icons(int *count)
+{
+    auto lz_size = [&](int p) { return p >= 0 && rom->read8bit(p) == 0x10 ? rom->read24bit(p+1) : -1; };
+    auto counter = [&](int p) {
+        int n = 0;
+        while (n < 4096 && lz_size(rom->read_offset(p + 8*n)) == 0x120 && lz_size(rom->read_offset(p + 8*n + 4)) == 0x20)
+            n++;
+        return n;
+    };
+    QList<int> tables = OffsetFinder().find_longest_tables(rom, counter, 20, 1);
+    *count = tables.isEmpty() ? 0 : counter(tables.first());
+    return tables.isEmpty() ? -1 : tables.first();
+}
+
+int DataExporter::export_item_icons(const QString &folder, bool scale)
+{
+    int n = 0;
+    int table = find_item_icons(&n);
+    if (table < 0) return 0;
+    QDir().mkpath(folder);
+    int written = 0;
+    for (int i = 0; i < n; i++)
+    {
+        QString name;
+        if (i == 0) name = "000";
+        else if (i < items.count()) name = items.at(i);
+        else if (i == items.count()) name = "back";
+        else break;
+        if (name.isEmpty()) continue;
+        GBAPalette pal(rom, rom->read_offset(table + 8*i + 4), true);
+        QImage img = GBAImage(rom, &pal, rom->read_offset(table + 8*i)).toImage(24, 24);
+        if (scale) img = img.scaled(48, 48);
+        img.save(folder + name + ".png");
+        written++;
+    }
+    return written;
+}
+
 DataExporter::Result DataExporter::export_pbs(const QString &pbs_dir, const QString &essentials_pbs,
                                               bool pokemon, bool trainers, bool merge,
                                               std::function<void(const QString&,int,int)> progress,
@@ -585,6 +894,15 @@ DataExporter::Result DataExporter::export_pbs(const QString &pbs_dir, const QStr
         int dex_stride = 0x24;
         int dex = find_dex_entries(&dex_stride);
         int dex_count = count_dex_entries(dex, dex_stride);
+        QList<int> tm_moves = find_tm_moves();
+        int tm_learnsets = find_tm_learnsets();
+        QList<int> tutor_moves;
+        int tutor_size = 0;
+        int tutor_learnsets = find_tutors(&tutor_moves, &tutor_size);
+        QMap<int, QList<int>> egg_moves = find_egg_moves();
+        QMap<int, QString> habitats = find_habitats();
+        // last national dex number of each generation
+        static const QList<int> generation_ends = {151, 251, 386, 493, 649, 721, 809, 905};
 
         QString content;
         if (info >= 0)
@@ -647,6 +965,36 @@ DataExporter::Result DataExporter::export_pbs(const QString &pbs_dir, const QStr
                     }
                     if (!list.isEmpty()) s << "Moves = " << list.join(",") << "\n";
                 }
+                QSet<QString> tutor;
+                if (tm_learnsets >= 0)
+                {
+                    quint64 bits = tm_learnset(tm_learnsets, sp);
+                    for (int i = 0; i < tm_moves.count(); i++)
+                        if ((bits >> i) & 1) tutor.insert(move(tm_moves.at(i)));
+                }
+                if (tutor_learnsets >= 0)
+                {
+                    quint32 bits = tutor_size == 4 ? (quint32)rom->read32bit(tutor_learnsets + 4*sp)
+                                                   : (quint32)rom->read16bit(tutor_learnsets + 2*sp);
+                    for (int i = 0; i < tutor_moves.count(); i++)
+                        if ((bits >> i) & 1) tutor.insert(move(tutor_moves.at(i)));
+                }
+                tutor.remove(QString());
+                if (!tutor.isEmpty())
+                {
+                    QStringList sorted(tutor.begin(), tutor.end());
+                    sorted.sort();
+                    s << "TutorMoves = " << sorted.join(",") << "\n";
+                }
+                QSet<QString> egg;
+                for (int m : egg_moves.value(sp)) egg.insert(move(m));
+                egg.remove(QString());
+                if (!egg.isEmpty())
+                {
+                    QStringList sorted(egg.begin(), egg.end());
+                    sorted.sort();
+                    s << "EggMoves = " << sorted.join(",") << "\n";
+                }
                 QStringList egg_groups;
                 for (int i = 0; i < 2; i++)
                 {
@@ -664,6 +1012,7 @@ DataExporter::Result DataExporter::export_pbs(const QString &pbs_dir, const QStr
                     s << "Height = " << QString::number(rom->read16bit(d+0x0C) / 10.0, 'f', 1) << "\n";
                     s << "Weight = " << QString::number(rom->read16bit(d+0x0E) / 10.0, 'f', 1) << "\n";
                     s << "Color = " << colors[qMin(9, rom->read8bit(e+0x19) & 0x7F)] << "\n";
+                    if (habitats.contains(sp)) s << "Habitat = " << habitats.value(sp) << "\n";
                     s << "Category = " << proper_case(rom->readFixedText(d, 12).trimmed()) << "\n";
                     QStringList text;
                     for (const QStringList &para : rom->readMessage(rom->read_offset(d+0x10)))
@@ -674,7 +1023,15 @@ DataExporter::Result DataExporter::export_pbs(const QString &pbs_dir, const QStr
                 {
                     s << "Height = 1.0\nWeight = 10.0\n";
                     s << "Color = " << colors[qMin(9, rom->read8bit(e+0x19) & 0x7F)] << "\n";
+                    if (habitats.contains(sp)) s << "Habitat = " << habitats.value(sp) << "\n";
                 }
+                if (dexnum > 0)
+                    for (int g = 0; g < generation_ends.count(); g++)
+                        if (dexnum <= generation_ends.at(g))
+                        {
+                            s << "Generation = " << g + 1 << "\n";
+                            break;
+                        }
                 QString common = item(rom->read16bit(e+0x0C)), rare = item(rom->read16bit(e+0x0E));
                 if (!common.isEmpty() && common == rare) s << "WildItemUncommon = " << common << "\n";
                 else
@@ -709,6 +1066,28 @@ DataExporter::Result DataExporter::export_pbs(const QString &pbs_dir, const QStr
             s.flush();
             write_pbs(out + "pokemon.txt", content, merge);
         }
+
+        // berry_plants.txt: growth time and yield of the berries that are items
+        QString berries;
+        QTextStream b(&berries);
+        b << "# See the documentation on the wiki to learn how to edit this file.\n";
+        QSet<QString> written;
+        for (const Berry &berry : find_berries())
+        {
+            QString id = EssentialsNames::internal_names(QStringList() << berry.name + "BERRY").first();
+            if (id.isEmpty() || !items.contains(id) || written.contains(id)) continue;
+            check(known_items, "item", id);
+            written.insert(id);
+            b << "#-------------------------------\n";
+            b << "[" << id << "]\n";
+            b << "HoursPerStage = " << berry.hours << "\n";
+            b << "DryingPerHour = 15\n";
+            b << "Yield = " << berry.min_yield << "," << berry.max_yield << "\n";
+            result.berries++;
+        }
+        b.flush();
+        if (!written.isEmpty())
+            write_pbs(out + "berry_plants.txt", berries, merge);
     }
 
     // ---------------- trainer_types.txt / trainers.txt ----------------
@@ -979,8 +1358,15 @@ QString DataExporter::item_section(int item)
     if (item <= 0 || item >= items.count() || analysis.items < 0) return QString();
     // struct Item: name[14], itemId, price (0x10), ..., description (0x14), ..., pocket (0x1A)
     int e = analysis.items + 0x2C*item;
-    QString name = proper_case(rom->readFixedText(e, 14).trimmed());
-    static const int pockets[] = {1, 1, 8, 3, 4, 5}; //POCKET_* -> Essentials pockets
+    static const QRegularExpression machine_re("^(TM|HM)\\d+$");
+    QString name = rom->readFixedText(e, 14).trimmed();
+    if (!machine_re.match(name).hasMatch())
+        name = proper_case(name);
+    // POCKET_* -> Essentials pockets (RSE: items, balls, TMs/HMs, berries, key items;
+    // FRLG: items, key items, balls, TM case, berry pouch)
+    static const int pockets_rse[] = {1, 1, 3, 4, 5, 8};
+    static const int pockets_frlg[] = {1, 1, 8, 3, 4, 5};
+    const int *pockets = analysis.engine.engine == GameEngine::RSE ? pockets_rse : pockets_frlg;
     int pocket = rom->read8bit(e + 0x1A);
     QString description;
     for (const QStringList &p : rom->readMessage(rom->read_offset(e + 0x14)))
@@ -989,14 +1375,29 @@ QString DataExporter::item_section(int item)
     l << "#-------------------------------" << "[" + items.at(item) + "]" << "Name = " + name
       << "NamePlural = " + name + "s"
       << "Pocket = " + QString::number(pocket < 6 ? pockets[pocket] : 1)
-      << "Price = " + QString::number(rom->read16bit(e + 0x10))
-      << "Description = " + (description.simplified().isEmpty() ? name : description.simplified());
+      << "Price = " + QString::number(rom->read16bit(e + 0x10));
+    QRegularExpressionMatch machine = machine_re.match(items.at(item));
+    if (machine.hasMatch())
+    {
+        QList<int> tm_moves = find_tm_moves();
+        int index = 0;
+        for (int i = 1; i < item; i++)
+            if (machine_re.match(items.at(i)).hasMatch()) index++;
+        if (index < tm_moves.count() && tm_moves.at(index) > 0 && tm_moves.at(index) < moves.count())
+            l << "FieldUse = " + machine.captured(1) << "Move = " + moves.at(tm_moves.at(index));
+    }
+    l << "Description = " + (description.simplified().isEmpty() ? name : description.simplified());
     return l.join("\n") + "\n";
 }
 
 // =====================================================================
 // PBS files
 // =====================================================================
+
+QString DataExporter::proper_case_name(const QString &name)
+{
+    return proper_case(name);
+}
 
 QString DataExporter::pbs_text(const QString &text)
 {

@@ -119,6 +119,18 @@ QJsonObject MapExporter::export_map(GBARom *rom, int offset)
     result.insert("weather", rom->read8bit(offset+22));
     result.insert("map_type", rom->read8bit(offset+23));
     result.insert("battle_type", rom->read8bit(offset+27));
+    if (engine.engine == GameEngine::FRLG)
+    {
+        // bool8 bikingAllowed; u8 allowEscaping:1, allowRunning:1, showMapName:6
+        result.insert("allow_cycling", rom->read8bit(offset+0x18) ? 1 : 0);
+        result.insert("show_map_name", (rom->read8bit(offset+0x19) >> 2) & 1);
+    }
+    else
+    {
+        // u8 allowCycling:1, allowEscaping:1, allowRunning:1, showMapName:5
+        result.insert("allow_cycling", rom->read8bit(offset+0x1A) & 1);
+        result.insert("show_map_name", (rom->read8bit(offset+0x1A) >> 3) & 1);
+    }
 
     // struct MapLayout
     int width = rom->read32bit(footer_offset);

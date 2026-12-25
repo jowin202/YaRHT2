@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QHash>
 #include <functional>
+#include <QVector>
 
 #include "ROM/romengine.h"
 
@@ -32,6 +33,11 @@ class OffsetFinder
 {
 public:
     OffsetFinder();
+
+    // sorted distinct targets of all aligned ROM pointers
+    static QVector<int> pointer_targets(GBARom *rom);
+    // start offsets of the <count> longest tables at pointer targets (ordered by offset)
+    QList<int> find_longest_tables(GBARom *rom, std::function<int(int)> counter, int min_len, int count);
 
     // ---- maps ----
     int find_map_header_offset(GBARom *rom);
@@ -96,7 +102,6 @@ public:
 
 private:
     int gf_header_table(GBARom *rom, int field);
-    QList<int> find_longest_tables(GBARom *rom, std::function<int(int)> counter, int min_len, int count);
 };
 
 #endif // OFFSETFINDER_H

@@ -2933,6 +2933,14 @@ class MapExporter:
         r["weather"] = rom.read8(offset + 22)
         r["map_type"] = rom.read8(offset + 23)
         r["battle_type"] = rom.read8(offset + 27)
+        if self.engine.engine == ENGINE_FRLG:
+            # bool8 bikingAllowed; u8 allowEscaping:1, allowRunning:1, showMapName:6
+            r["allow_cycling"] = 1 if rom.read8(offset + 0x18) else 0
+            r["show_map_name"] = (rom.read8(offset + 0x19) >> 2) & 1
+        else:
+            # u8 allowCycling:1, allowEscaping:1, allowRunning:1, showMapName:5
+            r["allow_cycling"] = rom.read8(offset + 0x1A) & 1
+            r["show_map_name"] = (rom.read8(offset + 0x1A) >> 3) & 1
 
         width = rom.read32(footer)
         height = rom.read32(footer + 4)
@@ -4338,6 +4346,13 @@ def _at(lst, i, default=None):
     return default
 
 
+# Essentials weather of the GBA weather (constants/weather.h), the cycles of Route 119/123 rain half the time
+MAP_WEATHER = {3: "Rain,100", 4: "Snow,100", 5: "Storm,100", 6: "Fog,100", 8: "Sandstorm,100", 9: "Fog,100",
+               12: "Sun,100", 13: "HeavyRain,100", 15: "Storm,50", 20: "Rain,50", 21: "Rain,50"}
+# battle environment of the map types MAP_TYPE_UNDERGROUND and MAP_TYPE_UNDERWATER
+MAP_ENVIRONMENTS = {4: "Cave", 5: "Underwater"}
+
+
 class TilesetTables:
     __slots__ = ('slot_count', 'primary_slots', 'passage_votes', 'attributes', 'top_empty')
 
@@ -4371,6 +4386,7 @@ class MapToRXIO:
         self.tileset_tables = {}
         self.map_connections = []
         self.already_connected_maps = set()
+        self.town_map = None  # TownMap: MapPosition, MapSize, HealingSpot and town_map.txt
 
     def terrain_tag(self, behavior):
         if self.engine.engine == ENGINE_FRLG:
@@ -4707,6 +4723,14 @@ class MapToRXIO:
             tilesets.append(tileset)
         Writer(tilesets, self.path + "Tilesets.rxdata")
 
+    def dive_map(self, key):
+        """map id of the map reached by diving / emerging (CONNECTION_DIVE 5, CONNECTION_EMERGE 6)"""
+        for c in self.map_data[key[0]][key[1]].get("map_connections", []):
+            target = (c["bank"], c["map"])
+            if c["direction"] in (5, 6) and target in self.map_num_transformation:
+                return self.map_num_transformation[target]
+        return 0
+
     def write_pbs_files(self):
         mkpath(self.pbs_path)
         header = "# See the documentation on the wiki to learn how to edit this file.\n"
@@ -4727,9 +4751,30 @@ class MapToRXIO:
                 out.append("Name = " + self.map_name(m) + "\n")
                 if outdoor:
                     out.append("Outdoor = true\n")
-                if typ in (1, 2, 3):
+                if m.get("show_map_name", 0):
                     out.append("ShowArea = true\n")
+                if m.get("allow_cycling", 0) and not outdoor:
+                    out.append("Bicycle = true\n")
+                town = self.town_map.metadata_lines((i, j)) if self.town_map else {}
+                if "HealingSpot" in town:
+                    out.append("HealingSpot = " + town["HealingSpot"] + "\n")
+                weather = MAP_WEATHER.get(m.get("weather", 0))
+                if weather:
+                    out.append("Weather = " + weather + "\n")
+                if "MapPosition" in town:
+                    out.append("MapPosition = " + town["MapPosition"] + "\n")
+                dive = self.dive_map((i, j))
+                if dive:
+                    out.append("DiveMap = %d\n" % dive)
+                if m.get("cave", 0) == 1:
+                    out.append("DarkMap = true\n")
+                if "MapSize" in town:
+                    out.append("MapSize = " + town["MapSize"] + "\n")
+                if typ in MAP_ENVIRONMENTS:
+                    out.append("Environment = " + MAP_ENVIRONMENTS[typ] + "\n")
         write_text(self.pbs_path + "map_metadata.txt", ''.join(out))
+        if self.town_map and self.town_map.regions:
+            write_text(self.pbs_path + "town_map.txt", self.town_map.pbs())
 
         if self.encounters and self.species_names:
             out = [header]
@@ -4795,6 +4840,453 @@ class MapToRXIO:
         if value >= first_id:
             return 384 + value - first_id + pos
         return 384 + value
+
+
+# =====================================================================
+# TownMap: region map of the ROM -> town_map.txt, Graphics/UI/Town Map/mapRegionN.png,
+# MapPosition / MapSize / HealingSpot in map_metadata.txt
+# =====================================================================
+
+class RGBImage:
+    """24 bit image (for images with more than 256 colors)"""
+    __slots__ = ('w', 'h', 'pix')
+
+    def __init__(self, w, h, color=(0, 0, 0)):
+        self.w = w
+        self.h = h
+        self.pix = bytearray(bytes(color[:3]) * (w * h))
+
+    def set(self, x, y, color):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            o = 3 * (y * self.w + x)
+            self.pix[o:o + 3] = bytes(color[:3])
+
+    def fill(self, x, y, w, h, color):
+        for yy in range(max(0, y), min(self.h, y + h)):
+            for xx in range(max(0, x), min(self.w, x + w)):
+                self.set(xx, yy, color)
+
+    def save(self, path):
+        try:
+            PILImage.frombytes('RGB', (self.w, self.h), bytes(self.pix)).convert('RGBA').save(path)
+            return True
+        except OSError:
+            return False
+
+
+OUTDOOR_MAP_TYPES = (1, 2, 3, 6)  # MAP_TYPE_TOWN, CITY, ROUTE, OCEAN_ROUTE
+TOWN_MAP_SQUARE = 16              # Essentials: 16x16 pixels per town map square
+TOWN_MAP_WIDTH, TOWN_MAP_HEIGHT = 30, 20  # squares of an Essentials town map image (480x320)
+TOWN_MAP_BACKGROUND = (40, 80, 136)
+TOWN_MAP_TOWN_BORDER = (232, 64, 48)
+TOWN_MAP_DUNGEON = (152, 96, 48)
+TOWN_MAP_DUNGEON_BORDER = (56, 32, 16)
+
+
+class TownMap:
+    """
+    Town map of the ROM.
+
+    Ruby/Sapphire/Emerald: gRegionMapEntries (the map name table) contain the rectangle of every map section
+    on the 28x15 region map. FireRed/LeafGreen: sRegionMapSections_<region>[2][15][22] (layer 0 map, layer 1
+    dungeons) are found as byte arrays that contain only map section ids and MAPSEC_NONE (= first id after the
+    map names). The heal locations (struct HealLocation {s8 group, num; u16 x, y} with 2 bytes padding) are the
+    longest table of valid map positions of which most are in front of a door (warp at x, y-1).
+    The image is drawn from the maps: every square shows the average colors of the maps of its section, the
+    maps are arranged by their connections.
+    """
+
+    def __init__(self, rom, analysis, map_data, map_names, names_offset, engine):
+        self.rom = rom
+        self.analysis = analysis
+        self.map_data = map_data
+        self.map_names = map_names
+        self.names_offset = names_offset
+        self.engine = engine
+        self.ids = {}
+        n = 1
+        for g, group in enumerate(map_data):
+            for i in range(len(group)):
+                self.ids[(g, i)] = n
+                n += 1
+        self.section_maps = {}  # section -> [(group, num)]
+        for g, group in enumerate(map_data):
+            for i, m in enumerate(group):
+                self.section_maps.setdefault(m.get("name_index", 0), []).append((g, i))
+        self.regions = []    # {"w", "h", "ox", "oy", "map": {(x, y): [sections]}, "dungeon": {(x, y): [sections]}}
+        self.sections = {}   # section -> (region, [(x, y)], dungeon)
+        self.underwater = set()  # sections with only underwater maps (MapPosition only, no town map point)
+        self.find_layout()
+        self.heal_locations = self.find_heal_locations()
+        self.healing_spots = {}  # (group, num) of the Pokemon Center -> (map id, x, y) in front of its door
+        self.section_heal = {}   # section -> (map id, x, y)
+        for g, i, x, y in self.heal_locations:
+            m = map_data[g][i]
+            for w in m.get("warp_events", []):
+                if w["x"] == x and w["y"] == y - 1:
+                    key = (w["target_bank"], w["target_map"])
+                    if key in self.ids and key not in self.healing_spots:
+                        self.healing_spots[key] = (self.ids[(g, i)], x, y)
+                    break
+            sec = m.get("name_index", 0)
+            if sec not in self.section_heal:
+                self.section_heal[sec] = (self.ids[(g, i)], x, y)
+        self.place_maps()
+        self.positions = {}  # (group, num) -> (region, x, y, width, cells string or "")
+        self.compute_positions()
+
+    # ---- tables ----
+
+    def section_name(self, sec):
+        index = sec - self.names_offset
+        name = self.map_names[index] if 0 <= index < len(self.map_names) else ""
+        return qt_simplified(proper_case(qt_trimmed(name)).replace(",", " "))
+
+    def is_outdoor(self, key):
+        return self.map_data[key[0]][key[1]].get("map_type", 0) in OUTDOOR_MAP_TYPES
+
+    def find_layout(self):
+        rom = self.rom
+        a = self.analysis
+        used = sorted(self.section_maps)
+        if a.map_names < 0 or not used:
+            return
+        if not a.map_names_fr_format:
+            # RSE: struct RegionMapLocation {u8 x, y, width, height; const u8 *name}
+            count = OffsetFinder().count_region_map_locations(rom, a.map_names)
+            rects = {}
+            for sec in used:
+                index = sec - self.names_offset
+                if 0 <= index < count:
+                    e = a.map_names + 8 * index
+                    rects[sec] = (rom.read8(e), rom.read8(e + 1), rom.read8(e + 2), rom.read8(e + 3))
+            # sections that are not on the map are at 0,0 (INSIDE_OF_TRUCK, SECRET_BASE, ...)
+            if sum(1 for r in rects.values() if r == (0, 0, 1, 1)) > 1:
+                rects = {s: r for s, r in rects.items() if r != (0, 0, 1, 1)}
+            if not rects:
+                return
+            w = max(r[0] + r[2] for r in rects.values())
+            h = max(r[1] + r[3] for r in rects.values())
+            region = self.new_region(w, h)
+            for sec in sorted(rects):
+                x, y, rw, rh = rects[sec]
+                cells = [(cx, cy) for cy in range(y, y + rh) for cx in range(x, x + rw)]
+                dungeon = not any(self.is_outdoor(k) for k in self.section_maps[sec])
+                self.add_section(region, sec, cells, dungeon)
+            return
+        # FRLG: u8 sRegionMapSections_<region>[LAYER_COUNT][MAP_HEIGHT][MAP_WIDTH]
+        w, h = 22, 15
+        size = 2 * w * h
+        none = self.names_offset + OffsetFinder().count_name_pointers(rom, a.map_names)
+        found = []
+        for target in sorted(set(t for _, t in rom.pointer_list())):
+            if target + size > rom.n or (found and target < found[-1] + size):
+                continue
+            data = rom.d[target:target + size]
+            cells = sum(1 for v in data[:size // 2] if v != none)
+            if data.count(none) * 2 < size or cells < 5:
+                continue
+            if all(v == none or self.names_offset <= v < none for v in set(data)):
+                found.append(target)
+        for target in found:
+            data = rom.d[target:target + size]
+            region = self.new_region(w, h)
+            for layer in range(2):
+                cells = {}
+                for i in range(w * h):
+                    sec = data[layer * w * h + i]
+                    if sec != none and sec in self.section_maps:
+                        cells.setdefault(sec, []).append((i % w, i // w))
+                for sec in sorted(cells):
+                    self.add_section(region, sec, cells[sec], layer == 1)
+
+    def new_region(self, w, h):
+        r = {"w": w, "h": h, "ox": max(0, (TOWN_MAP_WIDTH - w) // 2), "oy": max(0, (TOWN_MAP_HEIGHT - h) // 2),
+             "map": {}, "dungeon": {}}
+        self.regions.append(r)
+        return len(self.regions) - 1
+
+    def add_section(self, region, sec, cells, dungeon):
+        if sec in self.sections or not cells:
+            return
+        self.sections[sec] = (region, cells, dungeon)
+        if all(self.map_data[k[0]][k[1]].get("map_type", 0) == 5 for k in self.section_maps[sec]):
+            self.underwater.add(sec)
+            return
+        grid = self.regions[region]["dungeon" if dungeon else "map"]
+        for c in cells:
+            grid.setdefault(c, []).append(sec)
+
+    def find_heal_locations(self):
+        """[(group, num, x, y)]"""
+        rom = self.rom
+        maps = self.map_data
+
+        def entry(p):
+            g, n, x, y = rom.read8(p), rom.read8(p + 1), rom.read16(p + 2), rom.read16(p + 4)
+            if rom.read16(p + 6) != 0 or g >= len(maps) or n >= len(maps[g]):
+                return None
+            m = maps[g][n]
+            if x >= m.get("width", 0) or y >= m.get("height", 0):
+                return None
+            door = any(w["x"] == x and w["y"] == y - 1 for w in m.get("warp_events", []))
+            return g, n, x, y, door
+
+        best, best_score = -1, (0, 0)
+        for target in sorted(set(t for _, t in rom.pointer_list())):
+            for start in (target, target + 8):
+                if start % 4:
+                    continue
+                count = doors = 0
+                p = start
+                while count < 256:
+                    e = entry(p)
+                    if e is None:
+                        break
+                    count += 1
+                    doors += e[4]
+                    p += 8
+                if count >= 4 and 2 * doors >= count and (doors, count) > best_score:
+                    best, best_score = start, (doors, count)
+        result = []
+        for i in range(best_score[1]):
+            e = entry(best + 8 * i)
+            result.append(e[:4])
+        return result
+
+    # ---- map positions ----
+
+    def place_maps(self):
+        """outdoor maps -> (component, x, y) in metatiles, arranged by their connections"""
+        self.placement = {}
+        component = 0
+        for g, group in enumerate(self.map_data):
+            for i in range(len(group)):
+                if (g, i) in self.placement or not self.is_outdoor((g, i)):
+                    continue
+                self.placement[(g, i)] = (component, 0, 0)
+                queue = [(g, i)]
+                while queue:
+                    key = queue.pop(0)
+                    _, x, y = self.placement[key]
+                    m = self.map_data[key[0]][key[1]]
+                    for c in m.get("map_connections", []):
+                        t = (c["bank"], c["map"])
+                        if t not in self.ids or t in self.placement or not self.is_outdoor(t):
+                            continue
+                        tm = self.map_data[t[0]][t[1]]
+                        d, off = c["direction"], c["offset"]
+                        if d == 1:    # south
+                            pos = (x + off, y + m.get("height", 0))
+                        elif d == 2:  # north
+                            pos = (x + off, y - tm.get("height", 0))
+                        elif d == 3:  # west
+                            pos = (x - tm.get("width", 0), y + off)
+                        elif d == 4:  # east
+                            pos = (x + m.get("width", 0), y + off)
+                        else:
+                            continue
+                        self.placement[t] = (component, pos[0], pos[1])
+                        queue.append(t)
+                component += 1
+
+    def section_world(self, sec):
+        """outdoor maps of a section (in the component of its largest map) and their bounding box"""
+        keys = [k for k in self.section_maps.get(sec, []) if k in self.placement]
+        if not keys:
+            return [], None
+        largest = max(keys, key=lambda k: (self.map_data[k[0]][k[1]].get("width", 0) *
+                                           self.map_data[k[0]][k[1]].get("height", 0), -self.ids[k]))
+        comp = self.placement[largest][0]
+        keys = [k for k in keys if self.placement[k][0] == comp]
+        x0 = min(self.placement[k][1] for k in keys)
+        y0 = min(self.placement[k][2] for k in keys)
+        x1 = max(self.placement[k][1] + self.map_data[k[0]][k[1]].get("width", 0) for k in keys)
+        y1 = max(self.placement[k][2] + self.map_data[k[0]][k[1]].get("height", 0) for k in keys)
+        if x1 <= x0 or y1 <= y0:
+            return [], None
+        return keys, (x0, y0, x1, y1)
+
+    @staticmethod
+    def cell_box(cells):
+        x0 = min(c[0] for c in cells)
+        y0 = min(c[1] for c in cells)
+        return x0, y0, max(c[0] for c in cells) + 1 - x0, max(c[1] for c in cells) + 1 - y0
+
+    def compute_positions(self):
+        for sec in sorted(self.sections):
+            region, cells, dungeon = self.sections[sec]
+            r = self.regions[region]
+            cx, cy, cw, ch = self.cell_box(cells)
+            first = min(cells, key=lambda c: (c[1], c[0]))
+            keys, box = ([], None) if dungeon else self.section_world(sec)
+            for key in self.section_maps[sec]:
+                pos = (region, r["ox"] + first[0], r["oy"] + first[1], 0, "")
+                if key in keys:
+                    m = self.map_data[key[0]][key[1]]
+                    _, mx, my = self.placement[key]
+                    bw, bh = box[2] - box[0], box[3] - box[1]
+                    x0 = (mx - box[0]) * cw // bw
+                    y0 = (my - box[1]) * ch // bh
+                    x1 = max(x0 + 1, ((mx + m.get("width", 0) - box[0]) * cw + bw - 1) // bw)
+                    y1 = max(y0 + 1, ((my + m.get("height", 0) - box[1]) * ch + bh - 1) // bh)
+                    mask = ''.join('1' if (cx + x, cy + y) in cells else '0'
+                                   for y in range(y0, y1) for x in range(x0, x1))
+                    if '1' in mask:
+                        size = (x1 - x0, mask) if len(mask) > 1 else (0, "")
+                        pos = (region, r["ox"] + cx + x0, r["oy"] + cy + y0) + size
+                self.positions[key] = pos
+
+    def metadata_lines(self, key):
+        """MapPosition / MapSize / HealingSpot lines for map_metadata.txt"""
+        result = {}
+        if key in self.healing_spots:
+            result["HealingSpot"] = "%d,%d,%d" % self.healing_spots[key]
+        if key in self.positions:
+            p = self.positions[key]
+            result["MapPosition"] = "%d,%d,%d" % p[:3]
+            if p[3] > 0:
+                result["MapSize"] = "%d,%s" % (p[3], p[4])
+        return result
+
+    # ---- town_map.txt ----
+
+    def pbs(self):
+        out = ["# See the documentation on the wiki to learn how to edit this file.\n"]
+        for index, r in enumerate(self.regions):
+            out.append("#-------------------------------\n")
+            out.append("[%d]\n" % index)
+            out.append("Name = Region %d\n" % index)
+            out.append("Filename = mapRegion%d.png\n" % index)
+            cells = sorted(set(r["map"]) | set(r["dungeon"]), key=lambda c: (c[1], c[0]))
+            for c in cells:
+                outdoor = self.smallest(r["map"].get(c, []))
+                dungeon = self.smallest(r["dungeon"].get(c, []))
+                sec = outdoor if outdoor is not None else dungeon
+                line = "Point = %d,%d,%s" % (r["ox"] + c[0], r["oy"] + c[1], self.section_name(sec))
+                poi = self.section_name(dungeon) if outdoor is not None and dungeon is not None else ""
+                heal = self.section_heal.get(sec)
+                if heal:
+                    line += ",%s,%d,%d,%d" % ((poi,) + heal)
+                elif poi:
+                    line += "," + poi
+                out.append(line + "\n")
+        return ''.join(out)
+
+    def smallest(self, sections):
+        if not sections:
+            return None
+        return min(sections, key=lambda s: (len(self.sections[s][1]), s))
+
+    # ---- image ----
+
+    def render(self, tileset_exporter, path):
+        """writes path + mapRegionN.png"""
+        rom = self.rom
+        te = tileset_exporter
+        colors = {}  # (primary, secondary) -> [(r, g, b) per metatile]
+
+        def metatile_colors(m):
+            key = (m.get("tileset1_offset", 0), m.get("tileset2_offset", 0))
+            if key not in colors:
+                pair = te.render_pair(rom, key[0], key[1])
+                comb = pair.combined()
+                pal = list(comb.pal)
+                pal[0] = gba_color(rom.read16(te.tileset_info(key[0]).get("palette_offset", 0)))
+                lst = []
+                for mt in range(pair.slot_count):
+                    o = 16 * (mt // 8) * comb.w + 16 * (mt % 8)
+                    data = b''.join(bytes(comb.pix[o + row * comb.w:o + row * comb.w + 16]) for row in range(16))
+                    r = g = b = 0
+                    for c in set(data):
+                        n = data.count(c)
+                        col = pal[c] if c < len(pal) else (0, 0, 0, 255)
+                        r += col[0] * n
+                        g += col[1] * n
+                        b += col[2] * n
+                    lst.append(((r + 128) >> 8, (g + 128) >> 8, (b + 128) >> 8))
+                colors[key] = (lst, pal[0])
+            return colors[key]
+
+        for index, reg in enumerate(self.regions):
+            img = RGBImage(max(TOWN_MAP_WIDTH, reg["w"]) * TOWN_MAP_SQUARE,
+                           max(TOWN_MAP_HEIGHT, reg["h"]) * TOWN_MAP_SQUARE, TOWN_MAP_BACKGROUND)
+            secs = [s for s in self.sections if self.sections[s][0] == index and not self.sections[s][2]]
+            secs.sort(key=lambda s: (-len(self.sections[s][1]), s))
+            for sec in secs:
+                self.render_section(img, reg, sec, metatile_colors)
+            for sec in secs:
+                if any(self.map_data[k[0]][k[1]].get("map_type", 0) in (1, 2) for k in self.section_maps[sec]):
+                    self.draw_border(img, reg, self.sections[sec][1], TOWN_MAP_TOWN_BORDER)
+            dungeons = [s for s in self.sections if self.sections[s][0] == index and self.sections[s][2] and
+                        s not in self.underwater]
+            for sec in sorted(dungeons):
+                for c in self.sections[sec][1]:
+                    x = (reg["ox"] + c[0]) * TOWN_MAP_SQUARE + 4
+                    y = (reg["oy"] + c[1]) * TOWN_MAP_SQUARE + 4
+                    img.fill(x, y, 8, 8, TOWN_MAP_DUNGEON_BORDER)
+                    img.fill(x + 1, y + 1, 6, 6, TOWN_MAP_DUNGEON)
+            img.save(path + "mapRegion%d.png" % index)
+
+    def render_section(self, img, reg, sec, metatile_colors):
+        _, cells, _ = self.sections[sec]
+        keys, box = self.section_world(sec)
+        if not keys:
+            return
+        # metatile colors of the world box
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        grid = [None] * (bw * bh)
+        for key in sorted(keys, key=lambda k: self.ids[k]):
+            m = self.map_data[key[0]][key[1]]
+            lst, backdrop = metatile_colors(m)
+            _, mx, my = self.placement[key]
+            w, h = m.get("width", 0), m.get("height", 0)
+            data = m.get("map_data", [])
+            for y in range(h):
+                for x in range(w):
+                    v = data[y * w + x] & 0x3FF if y * w + x < len(data) else 0x3FF
+                    col = lst[v] if v < len(lst) else backdrop[:3]
+                    grid[(my - box[1] + y) * bw + (mx - box[0] + x)] = col
+        cx, cy, cw, ch = self.cell_box(cells)
+        dw, dh = cw * TOWN_MAP_SQUARE, ch * TOWN_MAP_SQUARE
+        cellset = set(cells)
+        for py in range(dh):
+            sy0 = py * bh // dh
+            sy1 = max(sy0 + 1, (py + 1) * bh // dh)
+            for px in range(dw):
+                if (cx + px // TOWN_MAP_SQUARE, cy + py // TOWN_MAP_SQUARE) not in cellset:
+                    continue
+                sx0 = px * bw // dw
+                sx1 = max(sx0 + 1, (px + 1) * bw // dw)
+                r = g = b = n = 0
+                for sy in range(sy0, sy1):
+                    row = sy * bw
+                    for sx in range(sx0, sx1):
+                        col = grid[row + sx]
+                        if col is not None:
+                            r += col[0]
+                            g += col[1]
+                            b += col[2]
+                            n += 1
+                if n:
+                    img.set((reg["ox"] + cx) * TOWN_MAP_SQUARE + px, (reg["oy"] + cy) * TOWN_MAP_SQUARE + py,
+                            ((r + n // 2) // n, (g + n // 2) // n, (b + n // 2) // n))
+
+    @staticmethod
+    def draw_border(img, reg, cells, color):
+        cellset = set(cells)
+        s = TOWN_MAP_SQUARE
+        for c in cells:
+            x = (reg["ox"] + c[0]) * s
+            y = (reg["oy"] + c[1]) * s
+            if (c[0], c[1] - 1) not in cellset:
+                img.fill(x, y, s, 2, color)
+            if (c[0], c[1] + 1) not in cellset:
+                img.fill(x, y + s - 2, s, 2, color)
+            if (c[0] - 1, c[1]) not in cellset:
+                img.fill(x, y, 2, s, color)
+            if (c[0] + 1, c[1]) not in cellset:
+                img.fill(x + s - 2, y, 2, s, color)
 
 
 # =====================================================================
@@ -4924,6 +5416,11 @@ ITEM_RENAMES = {"PARLYZHEAL": "PARALYZEHEAL", "XDEFEND": "XDEFENSE", "XSPECIAL":
                 "MAXELIXER": "MAXELIXIR", "STICK": "LEEK"}
 _PBS_ID_RE = re.compile(r'^\[([A-Za-z0-9_]+)\]')
 _PBS_SECTION_RE = re.compile(r'^\[(.+)\]\s*$')
+# FRLG Pokédex categories in the order of gDexCategories = Essentials habitats
+HABITATS = ["Grassland", "Forest", "WatersEdge", "Sea", "Cave", "Mountain", "RoughTerrain", "Urban", "Rare"]
+# last national dex number of each generation
+GENERATION_ENDS = [151, 251, 386, 493, 649, 721, 809, 905]
+
 _TYPE_IDS = ["NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL", "QMARKS", "FIRE",
              "WATER", "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK"]
 PBS_HEADER = "# See the documentation on the wiki to learn how to edit this file."
@@ -5291,10 +5788,11 @@ def _cast_csv_value(value, sche, enumer):
 
 
 def get_csv_record(rec, schema, enumer=None):
-    """Compiler.get_csv_record, schema like "esU" or "*e", enumer is used for every field"""
+    """Compiler.get_csv_record, schema like "esU", "*e" or "^uus", enumer is used for every field"""
     ret = []
     repeat = schema.startswith('*')
-    start = 1 if repeat else 0
+    start = 1 if schema[:1] in ('*', '^') else 0
+    schema_length = len(schema) - 1 if schema.startswith('^') else len(schema)
     subarrays = repeat and len(schema) - start > 1
     values = split_csv_line(rec)
     idx = -1
@@ -5319,11 +5817,11 @@ def get_csv_record(rec, schema, enumer=None):
                 ret.extend(record)
         if not repeat or idx >= len(values) - 1:
             break
-    return ret[0] if (not repeat and len(schema) == 1) else ret
+    return ret[0] if (not repeat and schema_length == 1) else ret
 
 
-def pbs_each_file_section(path):
-    """Compiler.pbEachFileSection: yields (properties, section name)"""
+def pbs_each_file_section(path, multi=()):
+    """Compiler.pbEachFileSection: yields (properties, section name), the keys in multi can be repeated"""
     section = None
     have = False
     props = {}
@@ -5344,7 +5842,10 @@ def pbs_each_file_section(path):
             m = _PBS_PROPERTY_RE.match(line)
             if not m:
                 raise PBSCompileError("Bad line syntax (expected syntax like XXX=YYY): " + line)
-            props[m.group(1)] = m.group(2).rstrip(_RB_SPACE)
+            if m.group(1) in multi:
+                props.setdefault(m.group(1), []).append(m.group(2).rstrip(_RB_SPACE))
+            else:
+                props[m.group(1)] = m.group(2).rstrip(_RB_SPACE)
     if section:
         yield props, section
 
@@ -5355,14 +5856,19 @@ def _pbs_suffix(path, base):
 
 def _compile_generic(paths, base, schema, cls, defaults):
     data = {}
+    multi = [key for key, _, sche, _ in schema if sche.startswith('^')]
     for path in paths:
-        for props, section in pbs_each_file_section(path):
+        for props, section in pbs_each_file_section(path, multi):
             h = {"id": RSym(section), "pbs_file_suffix": _pbs_suffix(path, base)}
             for key, name, sche, enumer in schema:
                 if key == "SectionName":
                     h[name] = get_csv_record(section, sche, enumer)
                     continue
                 if key not in props:
+                    continue
+                if key in multi:
+                    values = [get_csv_record(v, sche, enumer) for v in props[key]]
+                    h[name] = [v for v in values if not (isinstance(v, list) and not v) and v is not None]
                     continue
                 value = get_csv_record(props[key], sche, enumer)
                 h[name] = None if isinstance(value, list) and not value else value
@@ -5383,6 +5889,32 @@ def compile_trainer_types(paths):
         ("id", None), ("real_name", "Unnamed"), ("gender", 2), ("base_money", 30),
         ("skill_level", lambda ivars: ivars[3][1]), ("flags", []), ("intro_BGM", None), ("battle_BGM", None),
         ("victory_BGM", None), ("pbs_file_suffix", "")])
+
+
+TOWN_MAP_SCHEMA = [("SectionName", "id", "u", None), ("Name", "real_name", "s", None),
+                   ("Filename", "filename", "s", None), ("Point", "point", "^uusSUUUU", None),
+                   ("Flags", "flags", "*s", None)]
+
+
+def compile_town_map(paths):
+    return _compile_generic(paths, "town_map", TOWN_MAP_SCHEMA, "GameData::TownMap", [
+        ("id", None), ("real_name", "???"), ("filename", None), ("point", []), ("flags", []),
+        ("pbs_file_suffix", "")])
+
+
+BERRY_PLANT_SCHEMA = [("SectionName", "id", "m", None), ("HoursPerStage", "hours_per_stage", "v", None),
+                      ("DryingPerHour", "drying_per_hour", "u", None), ("Yield", "yield", "uv", None)]
+
+
+def compile_berry_plants(paths):
+    data = _compile_generic(paths, "berry_plants", BERRY_PLANT_SCHEMA, "GameData::BerryPlant", [
+        ("id", None), ("hours_per_stage", 3), ("drying_per_hour", 15), ("yield", lambda ivars: [2, 5]),
+        ("pbs_file_suffix", "")])
+    for obj in data.values():
+        y = obj.ivars[3][1]
+        if y[1] < y[0]:
+            y.reverse()
+    return data
 
 
 def compile_map_metadata(paths):
@@ -5541,8 +6073,9 @@ def compile_trainers(paths):
     return data
 
 
-DAT_COMPILERS = {"encounters": compile_encounters, "trainer_types": compile_trainer_types,
-                 "trainers": compile_trainers, "map_metadata": compile_map_metadata}
+DAT_COMPILERS = {"town_map": compile_town_map, "encounters": compile_encounters, "trainer_types": compile_trainer_types,
+                 "trainers": compile_trainers, "map_metadata": compile_map_metadata,
+                 "berry_plants": compile_berry_plants}
 
 
 def pbs_files_of(pbs_dir, base):
@@ -6091,10 +6624,275 @@ class DataExporter:
 
     # ---- export ----
 
+    # ---------------- machines, tutors, egg moves, habitats, berries, item icons ----------------
+
+    def pointer_targets(self):
+        """sorted distinct targets of all ROM pointers"""
+        return _cached(self.rom, 'pointer_targets', lambda: sorted(set(t for _, t in self.rom.pointer_list())))
+
+    def tm_item_count(self):
+        return sum(1 for name in self.items if re.match(r'^(TM|HM)\d+$', name))
+
+    def find_tm_moves(self):
+        """the TM/HM move list: u16[number of TM/HM items], all valid and distinct moves.
+        The decomps contain copies of it (sTMHMMoves_Duplicate): the last of the largest group of similar lists."""
+        return _cached(self.rom, 'tm_moves', self._find_tm_moves)
+
+    def _find_tm_moves(self):
+        rom = self.rom
+        n = self.tm_item_count()
+        mc = self.move_count
+        if n < 2:
+            return []
+        words = array('H')
+        words.frombytes(rom.d[:rom.n & ~1])
+        if sys.byteorder != 'little':
+            words.byteswap()
+        valid = bytes(1 if 0 < v < mc else 0 for v in words)
+        candidates = []
+        for m in re.finditer(b'\x01{%d,}' % n, valid):
+            s = m.start()
+            if m.end() - s == n and len(set(words[s:s + n])) == n:
+                candidates.append(s)
+        best = []
+        for c in candidates:
+            group = [d for d in candidates if 5 * sum(1 for k in range(n) if words[c + k] == words[d + k]) >= 4 * n]
+            if len(group) > len(best):
+                best = group
+        if not best:
+            return []
+        return list(words[best[-1]:best[-1] + n])
+
+    def find_tm_learnsets(self):
+        """u32[species][2] bit arrays: entry 0 empty, no bits above the TM count, every TM learnable by someone.
+        The table with the most different learnsets."""
+        return _cached(self.rom, 'tm_learnsets', self._find_tm_learnsets)
+
+    def _find_tm_learnsets(self):
+        rom = self.rom
+        n = len(self.find_tm_moves())
+        count = self.analysis.species_count
+        if n < 2 or n > 64 or count < 2:
+            return -1
+        full = (1 << n) - 1
+        best, best_score = -1, 0
+        for t in self.pointer_targets():
+            if t % 4 or t + 8 * count > rom.n or rom.read32(t) != 0 or rom.read32(t + 4) != 0:
+                continue
+            all_bits = 0
+            values = set()
+            ok = True
+            for sp in range(1, count):
+                v = (rom.read32(t + 8 * sp) & 0xFFFFFFFF) | ((rom.read32(t + 8 * sp + 4) & 0xFFFFFFFF) << 32)
+                if v & ~full:
+                    ok = False
+                    break
+                all_bits |= v
+                values.add(v)
+            if ok and all_bits == full and len(values) > best_score:
+                best, best_score = t, len(values)
+        return best
+
+    def tm_learnset(self, table, sp):
+        rom = self.rom
+        return (rom.read32(table + 8 * sp) & 0xFFFFFFFF) | ((rom.read32(table + 8 * sp + 4) & 0xFFFFFFFF) << 32)
+
+    def find_tutors(self):
+        """(moves, learnset table, entry size): a u32 (RSE) or u16 (FRLG) bit array per species, directly
+        behind the tutor move list u16[number of bits]. The table that agrees best with the TM learnsets
+        (species without TM moves don't learn tutor moves either)."""
+        return _cached(self.rom, 'tutors', self._find_tutors)
+
+    def _find_tutors(self):
+        rom = self.rom
+        count = self.analysis.species_count
+        tm = self.find_tm_learnsets()
+        mc = self.move_count
+        if tm < 0:
+            return [], -1, 0
+        targets = self.pointer_targets()
+        target_set = set(targets)
+        has_tm = [self.tm_learnset(tm, sp) != 0 for sp in range(count)]
+        best, best_score = ([], -1, 0), 0
+        for t in targets:
+            for size in (4, 2):
+                if t % size or t + size * count > rom.n:
+                    continue
+                rd = rom.read32 if size == 4 else rom.read16
+                if rd(t) != 0:
+                    continue
+                bits = 0
+                agree = 0
+                for sp in range(1, count):
+                    v = rd(t + size * sp) & 0xFFFFFFFF
+                    bits |= v
+                    if (v != 0) == has_tm[sp]:
+                        agree += 1
+                k = bits.bit_length()
+                if k < 4 or bits != (1 << k) - 1 or agree <= best_score:
+                    continue
+                for pad in (0, 2):
+                    start = t - pad - 2 * k
+                    if start not in target_set or (pad and rom.read16(t - 2) != 0):
+                        continue
+                    moves = [rom.read16(start + 2 * i) for i in range(k)]
+                    if all(0 < m < mc for m in moves) and len(set(moves)) == k:
+                        best, best_score = (moves, t, size), agree
+                        break
+        return best
+
+    def find_egg_moves(self):
+        """{species: [moves]} from the list of 20000 + species markers followed by moves, ended by 0xFFFF"""
+        return _cached(self.rom, 'egg_moves', self._find_egg_moves)
+
+    def _find_egg_moves(self):
+        rom = self.rom
+        count = self.analysis.species_count
+        mc = self.move_count
+        best = {}
+        for t in self.pointer_targets():
+            if t % 2 or not (20000 < rom.read16(t) < 20000 + count):
+                continue
+            result = {}
+            p = t
+            current = None
+            ok = True
+            while p + 2 <= rom.n:
+                v = rom.read16(p)
+                p += 2
+                if v == 0xFFFF:
+                    break
+                if 20000 < v < 20000 + count:
+                    current = result.setdefault(v - 20000, [])
+                elif 0 < v < mc:
+                    current.append(v)
+                else:
+                    ok = False
+                    break
+            if ok and len(result) >= 20 and len(result) > len(best):
+                best = result
+        return best
+
+    def find_habitats(self):
+        """{species: habitat} from the FRLG Pokédex categories: 9 x {pages, u8 count}, page = {u16 *species, u8 count <= 4}"""
+        return _cached(self.rom, 'habitats', self._find_habitats)
+
+    def _find_habitats(self):
+        rom = self.rom
+        count = self.analysis.species_count
+
+        def page_species(p):
+            sp_list = rom.read_offset(p)
+            n = rom.read8(p + 4)
+            if sp_list < 0 or not 1 <= n <= 4 or rom.read8(p + 5) or rom.read16(p + 6):
+                return None
+            species = [rom.read16(sp_list + 2 * i) for i in range(n)]
+            return species if all(0 < s < count for s in species) else None
+
+        def category(e):
+            pages = rom.read_offset(e)
+            n = rom.read8(e + 4)
+            if pages < 0 or n == 0 or rom.read8(e + 5) or rom.read16(e + 6):
+                return None
+            species = []
+            for i in range(n):
+                s = page_species(pages + 8 * i)
+                if s is None:
+                    return None
+                species += s
+            return species
+
+        for t in self.pointer_targets():
+            if t % 4 or t + 8 * len(HABITATS) > rom.n:
+                continue
+            result = {}
+            for i, habitat in enumerate(HABITATS):
+                species = category(t + 8 * i)
+                if species is None:
+                    break
+                for s in species:
+                    result.setdefault(s, habitat)
+            else:
+                if len(result) >= 100:
+                    return result
+        return {}
+
+    def find_berries(self):
+        """gBerries: {name[7], firmness, u16 size, maxYield, minYield, *desc1, *desc2, stageDuration, 6 flavors}"""
+        return _cached(self.rom, 'berries', self._find_berries)
+
+    def valid_berry(self, e):
+        rom = self.rom
+        name = rom.read_bytes(e, 7)
+        end = name.find(b'\xff')
+        if end < 1 or any(c == 0 for c in name[:end]):
+            return False
+        return (1 <= rom.read8(e + 7) <= 5 and 0 < rom.read8(e + 0xB) <= rom.read8(e + 0xA)
+                and rom.read_offset(e + 0xC) >= 0 and rom.read_offset(e + 0x10) >= 0 and rom.read8(e + 0x14) > 0)
+
+    def _find_berries(self):
+        rom = self.rom
+        best, best_n = -1, 0
+        for t in self.pointer_targets():
+            if t % 4:
+                continue
+            n = 0
+            while t + 0x1C * (n + 1) <= rom.n and self.valid_berry(t + 0x1C * n):
+                n += 1
+            if n > best_n:
+                best, best_n = t, n
+        if best_n < 10:
+            return []
+        return [(qt_trimmed(rom.read_fixed_text(best + 0x1C * i, 7)), rom.read8(best + 0x1C * i + 0x14),
+                 rom.read8(best + 0x1C * i + 0xB), rom.read8(best + 0x1C * i + 0xA)) for i in range(best_n)]
+
+    def find_item_icons(self):
+        """{icon, palette} pairs, both LZ77 (24x24 4bpp = 0x120 bytes, 16 colors = 0x20 bytes)"""
+        rom = self.rom
+
+        def lz_size(p):
+            return rom.read24(p + 1) if p >= 0 and rom.read8(p) == 0x10 else -1
+
+        def count(p):
+            n = 0
+            while n < 4096 and lz_size(rom.read_offset(p + 8 * n)) == 0x120 and lz_size(rom.read_offset(p + 8 * n + 4)) == 0x20:
+                n += 1
+            return n
+
+        tables = OffsetFinder().find_longest_tables(rom, count, 20, 1)
+        if not tables:
+            return -1, 0
+        return tables[0], count(tables[0])
+
+    def export_item_icons(self, folder, scale):
+        """Graphics/Items/<ITEM>.png, 000.png (no item) and back.png (the entry after the last item)"""
+        rom = self.rom
+        table, n = self.find_item_icons()
+        if table < 0:
+            return 0
+        mkpath(folder)
+        written = 0
+        for i in range(n):
+            if i == 0:
+                name = "000"
+            elif i < len(self.items):
+                name = self.items[i]
+            elif i == len(self.items):
+                name = "back"
+            else:
+                break
+            if not name:
+                continue
+            img = gba_image(rom, gba_palette(rom, rom.read_offset(table + 8 * i + 4), True),
+                            rom.read_offset(table + 8 * i), 24, 24)
+            (img.scaled2() if scale else img).save(folder + name + ".png")
+            written += 1
+        return written
+
     def export_pbs(self, pbs_dir, essentials_pbs, pokemon, trainers, merge=False, progress=None, lose_texts=None):
         rom = self.rom
         a = self.analysis
-        res = {"species": 0, "trainers": 0, "trainer_types": 0, "missing": []}
+        res = {"species": 0, "trainers": 0, "trainer_types": 0, "berries": 0, "missing": []}
         out = pbs_dir if pbs_dir.endswith('/') else pbs_dir + '/'
         mkpath(out)
         ess = essentials_pbs
@@ -6137,6 +6935,11 @@ class DataExporter:
             natdex = self.find_national_dex_table()
             dex, dex_stride = self.find_dex_entries()
             dex_count = self.count_dex_entries(dex, dex_stride)
+            tm_moves = self.find_tm_moves()
+            tm_learnsets = self.find_tm_learnsets()
+            tutor_moves, tutor_learnsets, tutor_size = self.find_tutors()
+            egg_moves = self.find_egg_moves()
+            habitats = self.find_habitats()
 
             if info >= 0:
                 s = [PBS_HEADER + "\n"]
@@ -6196,6 +6999,21 @@ class DataExporter:
                                 lst += [str(level), mname]
                         if lst:
                             s.append("Moves = " + ",".join(lst) + "\n")
+                    tutor = set()
+                    if tm_learnsets >= 0:
+                        bits = self.tm_learnset(tm_learnsets, sp)
+                        tutor.update(move(tm_moves[i]) for i in range(len(tm_moves)) if (bits >> i) & 1)
+                    if tutor_learnsets >= 0:
+                        bits = (rom.read32(tutor_learnsets + 4 * sp) & 0xFFFFFFFF if tutor_size == 4
+                                else rom.read16(tutor_learnsets + 2 * sp))
+                        tutor.update(move(tutor_moves[i]) for i in range(len(tutor_moves)) if (bits >> i) & 1)
+                    tutor.discard("")
+                    if tutor:
+                        s.append("TutorMoves = " + ",".join(sorted(tutor)) + "\n")
+                    egg = set(move(m) for m in egg_moves.get(sp, ()))
+                    egg.discard("")
+                    if egg:
+                        s.append("EggMoves = " + ",".join(sorted(egg)) + "\n")
                     egg_groups = []
                     for i in range(2):
                         eg = eggs[min(15, r8(e + 0x14 + i))]
@@ -6209,12 +7027,20 @@ class DataExporter:
                         s.append("Height = %.1f\n" % (r16(dd + 0x0C) / 10.0))
                         s.append("Weight = %.1f\n" % (r16(dd + 0x0E) / 10.0))
                         s.append("Color = " + colors[min(9, r8(e + 0x19) & 0x7F)] + "\n")
+                        if sp in habitats:
+                            s.append("Habitat = " + habitats[sp] + "\n")
                         s.append("Category = " + proper_case(qt_trimmed(rom.read_fixed_text(dd, 12))) + "\n")
                         text = [" ".join(para) for para in rom.read_message(rom.read_offset(dd + 0x10))]
                         s.append("Pokedex = " + qt_simplified(" ".join(text)) + "\n")
                     else:
                         s.append("Height = 1.0\nWeight = 10.0\n")
                         s.append("Color = " + colors[min(9, r8(e + 0x19) & 0x7F)] + "\n")
+                        if sp in habitats:
+                            s.append("Habitat = " + habitats[sp] + "\n")
+                    if dexnum > 0:
+                        gen = next((g + 1 for g, last in enumerate(GENERATION_ENDS) if dexnum <= last), 0)
+                        if gen:
+                            s.append("Generation = %d\n" % gen)
                     common, rare = item(r16(e + 0x0C)), item(r16(e + 0x0E))
                     if common and common == rare:
                         s.append("WildItemUncommon = " + common + "\n")
@@ -6244,6 +7070,24 @@ class DataExporter:
                             s.append("Evolutions = " + ",".join(evos) + "\n")
                     res["species"] += 1
                 write_pbs(out + "pokemon.txt", ''.join(s), merge)
+
+            # berry_plants.txt: growth time and yield of the berries that are items
+            s = [PBS_HEADER + "\n"]
+            written = set()
+            for name, hours, low, high in self.find_berries():
+                bid = essentials_internal_names([name + "BERRY"])[0]
+                if not bid or bid not in self.items or bid in written:
+                    continue
+                check(known_items, "item", bid)
+                written.add(bid)
+                s.append("#-------------------------------\n")
+                s.append("[" + bid + "]\n")
+                s.append("HoursPerStage = %d\n" % hours)
+                s.append("DryingPerHour = 15\n")
+                s.append("Yield = %d,%d\n" % (low, high))
+                res["berries"] += 1
+            if written:
+                write_pbs(out + "berry_plants.txt", ''.join(s), merge)
 
         # ---------------- trainer_types.txt / trainers.txt ----------------
         if trainers:
@@ -6498,8 +7342,12 @@ class DataExporter:
         if it <= 0 or it >= len(self.items) or self.analysis.items < 0:
             return ""
         e = self.analysis.items + 0x2C * it
-        name = proper_case(qt_trimmed(rom.read_fixed_text(e, 14)))
-        pockets = [1, 1, 8, 3, 4, 5]
+        name = qt_trimmed(rom.read_fixed_text(e, 14))
+        if not re.match(r'^(TM|HM)\d+$', name):
+            name = proper_case(name)
+        # POCKET_* -> Essentials pockets (RSE: items, balls, TMs/HMs, berries, key items;
+        # FRLG: items, key items, balls, TM case, berry pouch)
+        pockets = [1, 1, 3, 4, 5, 8] if self.analysis.engine.engine == ENGINE_RSE else [1, 1, 8, 3, 4, 5]
         pocket = rom.read8(e + 0x1A)
         description = ""
         for p in rom.read_message(rom.read_offset(e + 0x14)):
@@ -6507,8 +7355,13 @@ class DataExporter:
         description = qt_simplified(description)
         l = ["#-------------------------------", "[" + self.items[it] + "]", "Name = " + name,
              "NamePlural = " + name + "s", "Pocket = %d" % (pockets[pocket] if pocket < 6 else 1),
-             "Price = %d" % rom.read16(e + 0x10),
-             "Description = " + (description if description else name)]
+             "Price = %d" % rom.read16(e + 0x10)]
+        machine = re.match(r'^(TM|HM)\d+$', self.items[it])
+        tm_moves = self.find_tm_moves() if machine else []
+        index = sum(1 for i in range(1, it) if re.match(r'^(TM|HM)\d+$', self.items[i]))
+        if index < len(tm_moves) and 0 < tm_moves[index] < len(self.moves):
+            l += ["FieldUse = " + machine.group(1), "Move = " + self.moves[tm_moves[index]]]
+        l.append("Description = " + (description if description else name))
         return "\n".join(l) + "\n"
 
 
@@ -6616,11 +7469,18 @@ class ProjectExporter:
         if options.songs and a.song_table >= 0:
             converter.bgm_names = SoundExporter(rom).bgm_names(a.song_table)
             converter.context.audio = SoundExporter(rom).song_files(a.song_table)
+        if options.pbs_files:
+            sections = [m.get("name_index", 0) for group in map_data for m in group]
+            converter.town_map = TownMap(rom, a, map_data, map_names, min(sections) if sections else 0, a.engine)
         converter.progress = lambda done, total: report("Writing map %d / %d" % (done, total), done, total)
         converter.write_data_to_rxio_files()
         self.lose_texts = converter.context.lose_texts
         if options.pbs_files:
-            for m in self.compile_dat(out + "PBS", out + "Data", ("encounters", "map_metadata")):
+            if converter.town_map.regions:
+                report("Rendering the town map", 3, 4)
+                mkpath(out + "Graphics/UI/Town Map")
+                converter.town_map.render(te, out + "Graphics/UI/Town Map/")
+            for m in self.compile_dat(out + "PBS", out + "Data", ("encounters", "map_metadata", "town_map")):
                 if "not written" in m:
                     qdebug(m)
 
@@ -6679,13 +7539,22 @@ class ProjectExporter:
         data = DataExporter(self.rom, self.analysis)
         r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, True, progress,
                             self.lose_texts)
-        report = "%d species, %d trainers, %d trainer types written to %s" % (r["species"], r["trainers"], r["trainer_types"], pbs)
+        report = "%d species, %d trainers, %d trainer types, %d berry plants written to %s" % (
+            r["species"], r["trainers"], r["trainer_types"], r["berries"], pbs)
         if r["missing"]:
             report += "\n%d IDs were not defined in the Essentials project and were %s (see missing_ids.txt)" % (
                 len(r["missing"]), "added to PBS/")
-        if options.pbs_trainers:
+        if options.pbs_pokemon:
+            if progress:
+                progress("Exporting item icons", 0, 1)
+            icons = data.export_item_icons(out + "Graphics" + os.sep + "Items" + os.sep, options.scale_sprites)
+            if icons:
+                report += "\n%d item icons written to Graphics%sItems" % (icons, os.sep)
+        bases = (("berry_plants",) if options.pbs_pokemon else ()) + (
+            ("trainer_types", "trainers") if options.pbs_trainers else ())
+        if bases:
             dat = out + "Data"  # always the normal RPG Maker data folder
-            messages = self.compile_dat(pbs, dat, ("trainer_types", "trainers"))
+            messages = self.compile_dat(pbs, dat, bases)
             if messages:
                 report += "\n%s%s: %s" % (dat[len(out):], os.sep, ", ".join(messages))
         return report
@@ -6734,7 +7603,7 @@ _OPTIONS = [
     (["pokemon"], None, "Export Pokemon graphics."),
     (["trainers"], None, "Export trainer graphics."),
     (["audio"], None, "Export songs (MIDI + SoundFont) and cries (WAV)."),
-    (["data"], None, "Export pokemon.txt, trainers.txt and\ntrainer_types.txt."),
+    (["data"], None, "Export the PBS data (pokemon, berry_plants, trainers,\ntrainer_types) and the item icons."),
     (["replace-pbs"], None, "Ignored (the PBS files are always merged into PBS/)."),
     (["combined-layers"], None, "Combine bottom and top tile layer (old behaviour)."),
     (["no-scale"], None, "Do not scale sprites 2x."),

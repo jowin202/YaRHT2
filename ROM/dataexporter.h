@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QSet>
 #include <QMap>
+#include <QVector>
 #include <functional>
 
 #include "ROM/romanalysis.h"
@@ -41,6 +42,27 @@ public:
     int find_trainer_money();
     int find_move_data();
     int find_move_descriptions();
+    // TM/HM move list: u16[number of TM/HM items] of valid, distinct moves. The decomps contain copies
+    // (sTMHMMoves_Duplicate): the last of the largest group of similar lists
+    QList<int> find_tm_moves();
+    // u32[species][2] bit arrays: entry 0 empty, no bits above the TM count, every TM learnable by someone;
+    // the table with the most different learnsets
+    int find_tm_learnsets();
+    quint64 tm_learnset(int table, int species);
+    // a u32 (RSE) or u16 (FRLG) bit array per species directly behind the tutor move list u16[number of bits];
+    // the table that agrees best with the TM learnsets. Returns the learnset table, -1 if not found
+    int find_tutors(QList<int> *moves, int *entry_size);
+    // species -> egg moves: 20000 + species markers followed by moves, ended by 0xFFFF
+    QMap<int, QList<int>> find_egg_moves();
+    // species -> habitat from the FRLG Pokedex categories: 9 x {pages, u8 count}, page = {u16 *species, u8 count <= 4}
+    QMap<int, QString> find_habitats();
+    // gBerries: {name[7], firmness, u16 size, maxYield, minYield, *desc1, *desc2, stageDuration, 6 flavors}
+    struct Berry { QString name; int hours, min_yield, max_yield; };
+    QList<Berry> find_berries();
+    // {icon, palette} pairs, both LZ77 (24x24 4bpp = 0x120 bytes, 16 colors = 0x20 bytes)
+    int find_item_icons(int *count);
+    // Graphics/Items/<ITEM>.png, 000.png (no item) and back.png (the entry after the last item)
+    int export_item_icons(const QString &folder, bool scale);
 
     // ---- names (Essentials IDs) ----
     QStringList species_ids() const { return species; }
@@ -55,6 +77,7 @@ public:
         int species = 0;
         int trainers = 0;
         int trainer_types = 0;
+        int berries = 0;
         QStringList missing; //IDs that do not exist in the Essentials project
     };
     // essentials_pbs: PBS folder of an Essentials project to check the IDs (optional).
@@ -65,6 +88,9 @@ public:
                       bool pokemon, bool trainers, bool merge = false,
                       std::function<void(const QString&,int,int)> progress = nullptr,
                       const QMap<int,QString> &lose_texts = QMap<int,QString>());
+
+    // "BULBASAUR" -> "Bulbasaur" (only if the ROM uses upper case names)
+    static QString proper_case_name(const QString &name);
 
     // one line text for a PBS value
     static QString pbs_text(const QString &text);
@@ -94,6 +120,9 @@ private:
     QList<QPair<int,int>> learnset(int offset);
     QList<QPair<int,int>> learnset_at(int offset, int format);
     bool valid_trainer(int e, bool *has_party);
+    bool valid_berry(int e);
+    const QVector<int> &pointer_targets();
+    int tm_item_count() const;
 
     GBARom *rom;
     RomAnalysis analysis;
@@ -101,6 +130,12 @@ private:
     int move_count = 0;
     int learnset_format = 0;
     QStringList rom_type_ids; //index >= 18 only
+    // caches
+    QVector<int> targets;
+    bool targets_done = false;
+    QList<int> tm_moves_cache;
+    bool tm_moves_done = false;
+    int tm_learnsets_cache = -2;
 };
 
 #endif // DATAEXPORTER_H

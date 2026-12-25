@@ -1,4 +1,5 @@
 #include "maptorxio.h"
+#include "ROM/townmap.h"
 #include "RXIO2/factory.h"
 #include "RXIO2/writer.h"
 
@@ -659,8 +660,27 @@ void MapToRXIO::write_tilesets()
     Writer writer(&tileset_file, path + "Tilesets.rxdata");
 }
 
+int MapToRXIO::dive_map(const QJsonObject &map) const
+{
+    QJsonArray connections = map.value("map_connections").toArray();
+    for (int i = 0; i < connections.count(); i++)
+    {
+        QJsonObject c = connections.at(i).toObject();
+        QPair<int,int> target(c.value("bank").toInt(), c.value("map").toInt());
+        int direction = c.value("direction").toInt();
+        if ((direction == 5 || direction == 6) && map_num_transformation.contains(target))
+            return map_num_transformation.value(target);
+    }
+    return 0;
+}
+
 void MapToRXIO::write_pbs_files()
 {
+    // Essentials weather of the GBA weather (constants/weather.h), the cycles of Route 119/123 rain half the time
+    static const QMap<int,QString> map_weather = {
+        {3, "Rain,100"}, {4, "Snow,100"}, {5, "Storm,100"}, {6, "Fog,100"}, {8, "Sandstorm,100"}, {9, "Fog,100"},
+        {12, "Sun,100"}, {13, "HeavyRain,100"}, {15, "Storm,50"}, {20, "Rain,50"}, {21, "Rain,50"}};
+
     QDir().mkpath(pbs_path);
 
     // ---- map_connections.txt ----
@@ -701,8 +721,34 @@ void MapToRXIO::write_pbs_files()
                     out << QString("[%1]   # %2.%3\n").arg(id,3,10,QChar('0')).arg(i).arg(j);
                     out << "Name = " << map_name(map) << "\n";
                     if (outdoor) out << "Outdoor = true\n";
-                    if (type == 1 || type == 2 || type == 3) out << "ShowArea = true\n";
+                    if (map.value("show_map_name").toInt()) out << "ShowArea = true\n";
+                    if (map.value("allow_cycling").toInt() && !outdoor) out << "Bicycle = true\n";
+                    QMap<QString,QString> town;
+                    if (town_map) town = town_map->metadata_lines(i, j);
+                    if (town.contains("HealingSpot")) out << "HealingSpot = " << town.value("HealingSpot") << "\n";
+                    QString weather = map_weather.value(map.value("weather").toInt());
+                    if (!weather.isEmpty()) out << "Weather = " << weather << "\n";
+                    if (town.contains("MapPosition")) out << "MapPosition = " << town.value("MapPosition") << "\n";
+                    int dive = dive_map(map);
+                    if (dive) out << "DiveMap = " << dive << "\n";
+                    if (map.value("cave").toInt() == 1) out << "DarkMap = true\n";
+                    if (town.contains("MapSize")) out << "MapSize = " << town.value("MapSize") << "\n";
+                    // battle environment of MAP_TYPE_UNDERGROUND and MAP_TYPE_UNDERWATER
+                    if (type == 4) out << "Environment = Cave\n";
+                    if (type == 5) out << "Environment = Underwater\n";
                 }
+        }
+    }
+
+    // ---- town_map.txt ----
+    if (town_map && !town_map->regions.isEmpty())
+    {
+        QFile f(pbs_path + "town_map.txt");
+        if (f.open(QIODevice::WriteOnly | QIODevice::Text))
+        {
+            QTextStream out(&f);
+            set_utf8(out);
+            out << town_map->pbs();
         }
     }
 

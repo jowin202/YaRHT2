@@ -1,4 +1,6 @@
 #include "projectexporter.h"
+#include "ROM/townmap.h"
+#include <QScopedPointer>
 
 #include "ROM/gbarom.h"
 #include "ROM/mapexporter.h"
@@ -99,12 +101,31 @@ void ProjectExporter::export_maps(const Options &options, Progress progress)
         converter.set_bgm_names(SoundExporter(rom).bgm_names(analysis.song_table));
         converter.set_audio_files(SoundExporter(rom).song_files(analysis.song_table));
     }
+    QScopedPointer<TownMap> town_map;
+    if (options.pbs_files)
+    {
+        int names_offset = -1;
+        for (int g = 0; g < map_data.count(); g++)
+            for (const QJsonValue &m : map_data.at(g).toArray())
+            {
+                int sec = m.toObject().value("name_index").toInt();
+                if (names_offset < 0 || sec < names_offset) names_offset = sec;
+            }
+        town_map.reset(new TownMap(rom, analysis, map_data, map_names, qMax(0, names_offset)));
+        converter.set_town_map(town_map.data());
+    }
     converter.progress = [&](int done, int total) { report(QString("Writing map %1 / %2").arg(done).arg(total), done, total); };
     converter.write_data_to_rxio_files();
     lose_texts = converter.lose_texts();
     if (options.pbs_files)
     {
-        for (const QString &m : compile_dat(output_dir + "PBS", output_dir + "Data", {"encounters", "map_metadata"}))
+        if (!town_map->regions.isEmpty())
+        {
+            report("Rendering the town map", 3, 4);
+            dir.mkpath(output_dir + "Graphics/UI/Town Map");
+            town_map->render(rom, exporter.tileset_exporter, output_dir + "Graphics/UI/Town Map/");
+        }
+        for (const QString &m : compile_dat(output_dir + "PBS", output_dir + "Data", {"encounters", "map_metadata", "town_map"}))
             if (m.contains("not written"))
                 qDebug().noquote() << m;
     }
@@ -194,15 +215,26 @@ QString ProjectExporter::export_data(const Options &options, Progress progress)
     DataExporter data(rom, analysis);
     DataExporter::Result r = data.export_pbs(pbs, reference, options.pbs_pokemon, options.pbs_trainers, true, progress,
                                              lose_texts);
-    QString report = QString("%1 species, %2 trainers, %3 trainer types written to %4")
-                         .arg(r.species).arg(r.trainers).arg(r.trainer_types).arg(pbs);
+    QString report = QString("%1 species, %2 trainers, %3 trainer types, %4 berry plants written to %5")
+                         .arg(r.species).arg(r.trainers).arg(r.trainer_types).arg(r.berries).arg(pbs);
     if (!r.missing.isEmpty())
         report += QString("\n%1 IDs were not defined in the Essentials project and were %2 (see missing_ids.txt)")
                       .arg(r.missing.count()).arg("added to PBS/");
-    if (options.pbs_trainers)
+    if (options.pbs_pokemon)
+    {
+        if (progress) progress("Exporting item icons", 0, 1);
+        int icons = data.export_item_icons(output_dir + "Graphics" + QDir::separator() + "Items" + QDir::separator(),
+                                           options.scale_sprites);
+        if (icons)
+            report += QString("\n%1 item icons written to Graphics%2Items").arg(icons).arg(QDir::separator());
+    }
+    QStringList bases;
+    if (options.pbs_pokemon) bases << "berry_plants";
+    if (options.pbs_trainers) bases << "trainer_types" << "trainers";
+    if (!bases.isEmpty())
     {
         QString dat = output_dir + "Data"; //always the normal RPG Maker data folder
-        QStringList messages = compile_dat(pbs, dat, {"trainer_types", "trainers"});
+        QStringList messages = compile_dat(pbs, dat, bases);
         if (!messages.isEmpty())
             report += QString("\n%1%2: %3").arg(dat.mid(output_dir.length())).arg(QDir::separator()).arg(messages.join(", "));
     }

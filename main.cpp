@@ -29,7 +29,7 @@ int run_cli(const QStringList &arguments)
     parser.addOption({"pokemon", "Export Pokemon graphics."});
     parser.addOption({"trainers", "Export trainer graphics."});
     parser.addOption({"audio", "Export songs (MIDI + SoundFont) and cries (WAV)."});
-    parser.addOption({"data", "Export pokemon.txt, trainers.txt and trainer_types.txt."});
+    parser.addOption({"data", "Export the PBS data (pokemon, berry_plants, trainers,\ntrainer_types) and the item icons."});
     parser.addOption({"replace-pbs", "Ignored (the PBS files are always merged into PBS/)."});
     parser.addOption({"combined-layers", "Combine bottom and top tile layer (old behaviour)."});
     parser.addOption({"no-scale", "Do not scale sprites 2x."});

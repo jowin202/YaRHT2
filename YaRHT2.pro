@@ -34,6 +34,7 @@ SOURCES += \
     ROM/scriptextractor.cpp \
     ROM/soundexporter.cpp \
     ROM/tilesetexporter.cpp \
+    ROM/townmap.cpp \
     ROM/trainerexporter.cpp \
     RXIO2/autotileset.cpp \
     RXIO2/factory.cpp \
@@ -67,6 +68,7 @@ HEADERS += \
     ROM/scriptextractor.h \
     ROM/soundexporter.h \
     ROM/tilesetexporter.h \
+    ROM/townmap.h \
     ROM/trainerexporter.h \
     RXIO2/autotileset.h \
     RXIO2/factory.h \

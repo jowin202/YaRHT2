@@ -642,6 +642,15 @@ int OffsetFinder::gf_header_table(GBARom *rom, int field)
     return rom->read_offset(0x100 + field);
 }
 
+QVector<int> OffsetFinder::pointer_targets(GBARom *rom)
+{
+    QVector<int> targets;
+    for_each_pointer(rom, [&](int, int target) { targets << target; });
+    std::sort(targets.begin(), targets.end());
+    targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+    return targets;
+}
+
 QList<int> OffsetFinder::find_longest_tables(GBARom *rom, std::function<int(int)> counter, int min_len, int count)
 {
     // returns the start offsets of the <count> longest tables (ordered by offset)

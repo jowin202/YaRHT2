@@ -52,7 +52,7 @@ Usage: yarht2.py [options] [rom] [output]
   --pokemon              Export Pokemon graphics.
   --trainers             Export trainer graphics.
   --audio                Export songs (MIDI + SoundFont) and cries (WAV).
-  --data                 Export pokemon.txt, trainers.txt and trainer_types.txt.
+  --data                 Export the PBS data (pokemon, berry_plants, trainers, trainer_types) and the item icons.
   --replace-pbs          Ignored (the PBS files are always merged into PBS/).
   --combined-layers      Combine bottom and top tile layer (old behaviour).
   --no-scale             Do not scale sprites 2x.
@@ -72,20 +72,23 @@ output/
 │   ├── MapInfos.rxdata            map tree (maps with the same name are grouped)
 │   ├── Tilesets.rxdata            passability, priorities and terrain tags
 │   ├── map_connections.dat
-│   ├── encounters.dat, map_metadata.dat   compiled from PBS/ (Essentials format)
+│   ├── encounters.dat, map_metadata.dat, town_map.dat, berry_plants.dat,
+│   │   trainer_types.dat, trainers.dat   compiled from PBS/ (Essentials format)
 │   └── Actors.rxdata ...          empty placeholders, existing files are never overwritten
 ├── Graphics/
 │   ├── Tilesets/                  one tileset per primary/secondary combination
 │   ├── Characters/char000.png ... overworld sprites as 4x4 RPG Maker character sheets
 │   ├── Pokemon/                   Front, Back, Front shiny, Back shiny, Icons (BULBASAUR.png ...)
+│   ├── Items/                     item icons (POTION.png ..., 000.png, back.png), 48x48
+│   ├── UI/Town Map/mapRegionN.png town map of every region, drawn from the maps
 │   └── Trainers/                  trainer_0.png ... and <TRAINERTYPE>.png
 ├── Audio/
 │   ├── BGM/song_XXX.mid           music (music player 0)
 │   ├── SE/se_XXX.mid              sound effects
 │   └── SE/Cries/<SPECIES>.wav
 ├── soundfont_gba.sf2              the instruments of the ROM, one bank per voice set
-├── PBS/                           encounters.txt, map_connections.txt, map_metadata.txt,
-│                                  pokemon.txt, trainers.txt, trainer_types.txt
+├── PBS/                           encounters.txt, map_connections.txt, map_metadata.txt, town_map.txt,
+│                                  pokemon.txt, berry_plants.txt, trainers.txt, trainer_types.txt
 ├── map_preview/Map001_NAME.png    every map as one image (only with --map-preview)
 └── trainer_classes.txt
 ```
@@ -111,9 +114,10 @@ output/
   data and listed in `missing_ids.txt`. The files are always merged into the `PBS/` folder (sections with the
   same ID are replaced, everything else is kept), so exporting into an existing Essentials project keeps its
   other data.
-- **Compiled data (`.dat`):** `encounters.txt`, `map_metadata.txt`, `trainer_types.txt` and `trainers.txt` are
-  also compiled into the Essentials v21 data files (`Data/encounters.dat`, ...: Ruby Marshal of
-  `GameData::Encounter`, `GameData::MapMetadata`, `GameData::TrainerType`, `GameData::Trainer`), with the same
+- **Compiled data (`.dat`):** `encounters.txt`, `map_metadata.txt`, `town_map.txt`, `berry_plants.txt`,
+  `trainer_types.txt` and `trainers.txt` are also compiled into the Essentials v21 data files
+  (`Data/encounters.dat`, ...: Ruby Marshal of `GameData::Encounter`, `GameData::MapMetadata`,
+  `GameData::TownMap`, `GameData::BerryPlant`, `GameData::TrainerType`, `GameData::Trainer`), with the same
   rules as the Essentials compiler (`PBS/<name>_*.txt` files are included). They are compiled from the PBS files
   as they are on disk (after merging, so in an Essentials project they contain its own trainers as well) and are
   written to the normal `Data/` folder.
@@ -121,6 +125,31 @@ output/
   files itself (it compiles when a PBS file is not older than the newest dat). `pokemon.txt` is not compiled.
   The only difference to Essentials' own output: encounter slots with the same probability and species are
   kept in file order (Ruby's sort is not stable, its order depends on the platform).
+- **Map metadata:** besides `Name` and `Outdoor`, `map_metadata.txt` gets `ShowArea` (the map header's
+  show-map-name flag), `Bicycle` (indoor maps that allow cycling), `Weather` (rain, snow, thunderstorm,
+  sandstorm, fog, drought; the alternating rain of Route 119/123 becomes a 50% chance), `DarkMap` (Flash
+  needed), `DiveMap` (dive / emerge connections), `Environment` (`Cave` for underground, `Underwater`),
+  `HealingSpot` (the Pokémon Center map → town map id and the position in front of its door, from the heal
+  location table) and `MapPosition` / `MapSize` (see Town map).
+- **Town map:** the region map layout is read from the ROM: Ruby/Sapphire/Emerald have one rectangle per map
+  section in the map name table (`gRegionMapEntries`), FireRed/LeafGreen have byte grids of map section ids per
+  region (`sRegionMapSections_*`, map and dungeon layer). Every region becomes a section of `town_map.txt`
+  (`Point = x,y,Name[,dungeon,heal map,x,y]`, the heal points come from the heal location table) and an
+  image `Graphics/UI/Town Map/mapRegionN.png` (480x320, 16x16 pixels per square): the routes and towns are
+  drawn from the average colors of their maps (arranged by their connections), towns and cities get a red border,
+  dungeons a brown marker. Routes and towns that cover several squares get a `MapSize` and a proportional
+  `MapPosition` per map, so the player marker moves along long routes.
+- **pokemon.txt:** besides the base data, learnsets, evolutions and Pokédex entries it contains `TutorMoves`
+  (TM/HM moves from the TM learnsets plus the move tutor moves), `EggMoves`, `Habitat` (FireRed/LeafGreen
+  Pokédex categories) and `Generation` (from the national dex number). The TM/HM move list is also used for the
+  `FieldUse` / `Move` of TM and HM items that are added to `items.txt`.
+- **Berries:** `berry_plants.txt` gets the growth time (`HoursPerStage`) and yield of every berry of `gBerries`
+  whose `<NAME>BERRY` item exists (`DryingPerHour` is the Essentials default, generation III has no drying).
+- **Item icons:** `Graphics/Items/<ITEM>.png` for every item (2x scaled to the Essentials size of 48x48,
+  `--no-scale` keeps 24x24), `000.png` is the icon of "no item" and `back.png` the return arrow.
+- **Structural search:** all these tables (TM/HM moves, TM and tutor learnsets, egg moves, Pokédex categories,
+  berries, item icons, heal locations, region map grids) are found by their structure, not by fixed addresses,
+  so they are also found in hacks that moved or extended them. Tables that are not found are skipped.
 - **LoseText:** the text a trainer says after losing is taken from the trainer's first `trainerbattle` script
   and written as `LoseText` into `trainers.txt` (only when maps and data are exported together).
 - **Names:** species, items, moves etc. use Essentials internal names (`NIDORANfE`, `MRMIME`, `POKEBALL`); names

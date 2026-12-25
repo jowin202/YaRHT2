@@ -15,6 +15,7 @@
 #include "ROM/scriptextractor.h"
 
 class GBARom;
+class TownMap;
 
 /*
  * Writes the exported maps as RPG Maker XP / Pokemon Essentials project files.
@@ -43,6 +44,8 @@ public:
     void set_audio_files(const QMap<int,QPair<QString,QString>> &files) { this->context.audio = files; }
     // trainer id -> lose text of the converted trainer battles
     QMap<int,QString> lose_texts() const { return *context.lose_texts; }
+    // town map for MapPosition / MapSize / HealingSpot and town_map.txt (optional)
+    void set_town_map(const TownMap *town_map) { this->town_map = town_map; }
     // directory for the PBS files (default: <path>/../PBS)
     void set_pbs_path(const QString &path) { this->pbs_path = path; }
 
@@ -77,6 +80,8 @@ private:
     void collect_passages();
     bool is_water(int behavior) const;
     bool is_ledge(int behavior) const;
+    // map id of the map reached by diving / emerging (CONNECTION_DIVE 5, CONNECTION_EMERGE 6)
+    int dive_map(const QJsonObject &map) const;
 
     GBARom *rom;
     QString path;
@@ -102,6 +107,7 @@ private:
     QJsonArray encounters;
     QMap<int,QString> bgm_names;
     ScriptContext context;
+    const TownMap *town_map = nullptr;
 
 signals:
 
